@@ -1,76 +1,173 @@
 # Registrar
 
-Business management system for Nigerian retailers and distributors. Tracks inventory, sales, customer debt, and generates reports.
+**Warehouse stock management for Nigerian businesses.** Know what you have, where it is, and who moved it, across every warehouse, from your phone.
 
-## Tech Stack
+- **Live app:** https://registrarapp.netlify.app
+- **Android:** installable app (a Trusted Web Activity built from the live site)
 
-- **Frontend:** Next.js + TypeScript + Tailwind CSS
-- **Backend:** Next.js API routes + Supabase
-- **Database:** PostgreSQL (via Supabase)
-- **Auth:** Supabase Auth with role-based access (admin/staff)
+---
 
-## Features
+## What it does
 
-**Inventory** — Add, edit, and track products with cost/selling prices. Stock unit calculator supports pieces, dozens, cartons (6–100), and bags. Low stock and out-of-stock alerts.
+| Screen | What you can do |
+|---|---|
+| **Home** | See totals at a glance: products, warehouses, low-stock alerts and the latest stock movements |
+| **Warehouses** | Add warehouses and see the stock in each one. Record **Stock in**, **Stock out** and **Transfers** between warehouses. Every movement is logged with who did it and when |
+| **Products** | Your product list with unit (bag, carton…), pack size (e.g. 1 carton = 40 pieces) and a low-stock threshold. Quantities show in units and pieces |
+| **Suppliers** | Keep your suppliers' contact details (admin only) |
+| **Reports** | Stock levels, most-moved products and movement history, filtered by date (admin only, under Account → Reports) |
+| **Account** | Profile, password, business details, staff login accounts, staff names and dark mode |
 
-**Sales** — Record cash sales (walk-in) or invoice sales (registered customers). Products are searched and added to a cart with quantity controls and unit selection. Stock deducts automatically on each sale. Staff member is selected from a dropdown per sale.
+## Who can do what
 
-**Customers** — Register bulk buyers and credit customers. Track total debt per customer. View full invoice and payment history on each customer's profile. Record payments (cash, transfer, POS) against their balance.
+| | Admin (business owner) | Staff |
+|---|:-:|:-:|
+| View warehouses, products and stock | ✅ | ✅ |
+| Record stock in / out / transfers | ✅ | ✅ |
+| Add, edit or delete warehouses | ✅ | — |
+| Suppliers and Reports | ✅ | — |
+| Business details and the business code | ✅ | — |
+| Create staff logins, reset their passwords | ✅ | — |
 
-**Reports** — Revenue collected, total sales value, outstanding debt, average transaction size. Filterable by Today, 7 days, 30 days, All time, or custom date range. Top selling products, sales by staff, and top debtors rankings.
+Admin-only actions are enforced in the database with Row Level Security (RLS), not just hidden in the app.
 
-**Settings** — Admin adds and manages staff member names used in the sales dropdown. Staff can be deactivated without losing history.
+## How signing in works
 
-**Security** — Soft delete on sales (deleted sales are hidden but preserved with who deleted them and why). Every sale and inventory change is logged with the staff member's name. Inventory log is admin-only. Row Level Security on all tables.
+- **Admins** sign up with their email. A 6-digit code is sent to confirm it. After that they sign in with **email + password**.
+- **Staff** don't need an email. The admin creates their account under **Account → Login Accounts**, and staff sign in with:
 
-## Roles
+  | Field | Example |
+  |---|---|
+  | Business code | `mamaputfoods` |
+  | Username | `tunde` |
+  | Password | set by the admin |
 
-- **Admin** — Full access. Sees reports, settings, inventory logs, cost prices, and stock value. Can manage staff accounts.
-- **Staff** — Can record sales, record payments, view inventory and customers. Cannot see reports, settings, cost prices, or inventory logs.
+**The business code** comes from the business name, using letters and numbers only. If two businesses have the same name, the later one gets a number (`mamaputfoods2`). Because the code tells businesses apart, two businesses can both have a staff member called `tunde`.
 
-## Database Tables
+- The admin finds the code (and can **Copy**, **Share** or **change** it) under **Account → Business Details**.
+- Staff only type the code once, because their phone remembers it.
+- A shared link like `/login?code=mamaputfoods` fills it in for them.
 
-`users` `products` `customers` `payments` `staff_members` `warehouses` `warehouse_stock` `stock_movements`
+---
 
-> Warehouses migration: run `supabase/01_warehouses_migration.sql` in the Supabase SQL Editor to create the `warehouses`, `warehouse_stock`, and `stock_movements` tables.
+## Tech stack
 
-## Setup
+- **Next.js 16** (App Router) + **React 19** + **TypeScript**
+- **Tailwind CSS 4**
+- **Supabase**: Postgres database, Auth, Row Level Security
+- **Resend**: sends the email verification codes
+- **Netlify**: hosting, deploys automatically from GitHub `main`
+- **PWA** (service worker + manifest), wrapped as an Android app with PWABuilder
 
-1. Create a Supabase project at [supabase.com](https://supabase.com)
-2. Run the SQL migration in `supabase/00_complete_migration.sql` via the Supabase SQL Editor
-3. Run the staff members table migration (in the SQL Editor):
-   ```sql
-   CREATE TABLE staff_members (
-     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-     name TEXT NOT NULL,
-     is_active BOOLEAN DEFAULT true,
-     created_at TIMESTAMPTZ DEFAULT now()
-   );
-   ALTER TABLE staff_members ENABLE ROW LEVEL SECURITY;
-   CREATE POLICY "Authenticated users can read staff" ON staff_members FOR SELECT TO authenticated USING (true);
-   CREATE POLICY "Authenticated users can insert staff" ON staff_members FOR INSERT TO authenticated WITH CHECK (true);
-   CREATE POLICY "Authenticated users can update staff" ON staff_members FOR UPDATE TO authenticated USING (true);
-   ```
-4. Add the invoice_number column (in the SQL Editor):
-   ```sql
-   ALTER TABLE sales ADD COLUMN invoice_number TEXT;
-   CREATE INDEX idx_sales_invoice ON sales(invoice_number);
-   ```
-5. Create a `.env.local` file in the project root:
-   ```
-   NEXT_PUBLIC_SUPABASE_URL=your-supabase-url
-   NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
-   ```
-6. Install dependencies and run:
-   ```bash
-   npm install
-   npm run dev
-   ```
-7. Create your first admin user in Supabase Authentication, then run:
-   ```sql
-   UPDATE users SET role = 'admin', name = 'Your Name' WHERE email = 'your@email.com';
-   ```
+> ⚠️ Next.js 16 has breaking changes from older versions. Before changing framework code, check the docs that ship with it in `node_modules/next/dist/docs/` (see `AGENTS.md`).
 
-## Deploy
+## Project layout
 
-Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` as environment variables on your hosting platform.
+```
+src/
+  app/
+    (protected)/        pages that need a login
+      dashboard/        Home
+      warehouses/       warehouses, stock in/out/transfers, movement log
+      products/
+      suppliers/
+      reports/
+      settings/         Account (all its sections, incl. Reports)
+    login/  register/  welcome/       sign-in, sign-up (+ email code), first-time guide
+    api/
+      register/         creates the business + admin account
+      otp/              sends / checks email verification codes
+      auth/username/    business code + username → sign-in lookup
+      business/code/    checks whether a business code is free
+      staff/            create / delete staff logins; profile, password and business updates
+      onboarding/       marks the welcome guide as seen
+  components/
+    layout/             app shell, sidebar + bottom nav, auth provider
+    ui/                 reports, business details, dialogs, connection status
+  lib/                  Supabase clients, helpers, business-code cleaning
+  middleware.ts         sends logged-out users to /login
+supabase/               database migrations (run in order, see below)
+scripts/                one-off maintenance scripts
+public/                 icons, service worker, .well-known/assetlinks.json (Android)
+```
+
+---
+
+## Running it locally
+
+**1. Install**
+
+```bash
+npm install
+```
+
+**2. Environment variables.** Create `.env.local` in the project root:
+
+| Variable | Where to find it | Used for |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → API | Connecting to the database |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Project Settings → API | Browser access (limited by RLS) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API | Server-only tasks: creating accounts, sign-in lookups. **Never expose this in the browser** |
+| `RESEND_API_KEY` | resend.com → API Keys | Sending email verification codes |
+
+**3. Database.** In the Supabase SQL Editor, run the migrations in `supabase/` **in order**. Each one is safe to run again.
+
+| File | Adds |
+|---|---|
+| `01_warehouses_migration.sql` | Warehouses, stock per warehouse, stock movements |
+| `02_warehouse_admin_rls.sql` | Only admins can change warehouses (`is_admin()` helper) |
+| `03_onboarding_flag.sql` | `users.has_onboarded`, so the welcome guide shows once |
+| `04_suppliers.sql` | Suppliers (admin only) |
+| `05_product_unit.sql` | Unit per product (bag, carton…) |
+| `06_product_pack_size.sql` | Pieces per unit |
+| `07_business_code.sql` | Business codes, plus usernames that are unique per business |
+
+> **Not in the repo yet:** the base tables these build on (`businesses`, `users`, `products`, `staff_members`), their RLS policies and the trigger that creates a `users` row for each new sign-up. They were set up directly in Supabase. A fresh project needs these first.
+
+**4. Start**
+
+```bash
+npm run dev     # http://localhost:3000
+```
+
+Other commands: `npm run build` (production build), `npm run lint`.
+
+---
+
+## Deploying
+
+Netlify builds from GitHub **`main`** automatically.
+
+- All four environment variables above must be set in **Netlify → Site configuration → Environment variables**. If they're missing, the login page loads forever.
+- When something looks stale or broken after a deploy, redeploy with **"Clear cache and deploy site"**.
+- **New migration?** Run it in Supabase **before** pushing code that depends on it.
+
+## Android app
+
+The APK is a Trusted Web Activity made with [PWABuilder](https://www.pwabuilder.com) from the live site. Package name: `app.netlify.registrarapp.twa`.
+
+- **Keep the signing key safe.** That's the `signing.keystore` plus its alias and passwords from the PWABuilder download. Every new APK must use the same key.
+- `public/.well-known/assetlinks.json` must contain that key's SHA-256 fingerprint. If it doesn't match, the app shows a browser URL bar at the top.
+- After changing the key or `assetlinks.json`, **uninstall the old app and then install the new APK**, because Android caches the check.
+- To check, open https://registrarapp.netlify.app/.well-known/assetlinks.json.
+- Web changes appear in the app automatically, with no new APK needed. Only rebuild the APK for icon, name or signing changes.
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Login stuck on the purple loading screen | Environment variables missing on Netlify → add them, then redeploy with clear cache |
+| URL bar shows at the top of the Android app | `assetlinks.json` doesn't match the APK's signing key → see *Android app* |
+| PWABuilder or the APK gets sent to `/login` | `middleware.ts` must not intercept `sw.js`, `manifest.webmanifest`, `.well-known` or static files |
+| Build fails on the Account page | `settings/page.tsx` uses `useSearchParams` and must stay wrapped in `<Suspense>` |
+| "Database error checking email" on sign-up | Leftover rows in Supabase's auth tables after a manual data wipe → clear those too |
+
+## Maintenance scripts
+
+`scripts/reset-users.mjs` deletes **all** accounts and businesses so you can start fresh. It reads `SUPABASE_SERVICE_ROLE_KEY` from `.env.local`. **This can't be undone.** Never run it against the live database unless you mean to wipe it.
+
+```bash
+node scripts/reset-users.mjs
+```
