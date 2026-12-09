@@ -29,7 +29,7 @@
 | Business details and the business code | ✅ | — |
 | Create staff logins, reset their passwords | ✅ | — |
 
-Admin-only actions are enforced in the database with Row Level Security (RLS), not just hidden in the app.
+Each business only sees its own data, and admin-only actions are enforced in the database with Row Level Security (RLS), not just hidden in the app (from migration 08).
 
 ## How signing in works
 
@@ -121,6 +121,7 @@ npm install
 | `05_product_unit.sql` | Unit per product (bag, carton…) |
 | `06_product_pack_size.sql` | Pieces per unit |
 | `07_business_code.sql` | Business codes, plus usernames that are unique per business |
+| `08_business_isolation.sql` | Each business only sees its own warehouses, stock, movements and suppliers; sign-up codes are server-only; users can't change their own role or business |
 
 > **Not in the repo yet:** the base tables these build on (`businesses`, `users`, `products`, `staff_members`), their RLS policies and the trigger that creates a `users` row for each new sign-up. They were set up directly in Supabase. A fresh project needs these first.
 
