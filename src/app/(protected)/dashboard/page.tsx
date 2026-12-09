@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase-browser";
 import { useAuth } from "@/components/layout/AuthProvider";
 import { formatQty, timeAgo } from "@/lib/utils";
@@ -126,12 +127,12 @@ export default function DashboardPage() {
           Here&apos;s your stock overview
         </p>
         {isAdmin && (
-          <a
+          <Link
             href="/settings?section=reports"
             className="inline-flex items-center gap-2 text-sm text-[var(--color-primary)] font-medium hover:underline"
           >
             View Reports →
-          </a>
+          </Link>
         )}
       </div>
 

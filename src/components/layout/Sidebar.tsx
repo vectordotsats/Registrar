@@ -50,6 +50,16 @@ export default function Sidebar({
     window.location.href = "/login";
   };
 
+  // Tapping the tab for the page you're already on (e.g. Account while inside
+  // Reports) clears any ?section=... shallowly; a router navigation to the
+  // same path can stall after a full page load.
+  const handleNavClick = (e: React.MouseEvent, href: string) => {
+    if (pathname === href && window.location.search) {
+      e.preventDefault();
+      window.history.pushState(null, "", href);
+    }
+  };
+
   const isActive = (href: string) =>
     pathname === href || (href !== "/dashboard" && pathname.startsWith(href));
 
@@ -88,6 +98,7 @@ export default function Sidebar({
               <Link
                 key={item.href}
                 href={item.href}
+                onClick={(e) => handleNavClick(e, item.href)}
                 className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                   isActive(item.href)
                     ? "bg-[var(--color-primary-light)] text-[var(--color-primary)]"
@@ -129,6 +140,7 @@ export default function Sidebar({
               <Link
                 key={item.href}
                 href={item.href}
+                onClick={(e) => handleNavClick(e, item.href)}
                 className="flex flex-col items-center gap-0.5 py-1 min-w-[60px]"
               >
                 <div

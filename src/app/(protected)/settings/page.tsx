@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 import { getBusinessId } from "@/lib/utils";
 import ReportsContent from "@/components/ui/ReportsContent";
@@ -127,7 +127,15 @@ function SettingsPageInner() {
     setLoading(false);
   };
 
-  const router = useRouter();
+  // Sections switch with history.pushState (shallow, no server round-trip).
+  // Router navigation can silently do nothing here after a full page load of
+  // /settings?section=..., which froze the Reports back button.
+  const goToSection = (section: Section) =>
+    window.history.pushState(
+      null,
+      "",
+      section ? `/settings?section=${section}` : "/settings",
+    );
   const searchParams = useSearchParams();
   useEffect(() => {
     // Section is driven by the URL, so the sidebar Settings icon (which goes to
@@ -322,7 +330,7 @@ function SettingsPageInner() {
     <div className="mb-6">
       <button
         onClick={() => {
-          router.push("/settings");
+          goToSection(null);
           setMsg("");
         }}
         className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 mb-4 cursor-pointer"
@@ -370,7 +378,7 @@ function SettingsPageInner() {
           {menuItems.map((item, i) => (
             <button
               key={item.id}
-              onClick={() => router.push(`/settings?section=${item.id}`)}
+              onClick={() => goToSection(item.id)}
               className={`w-full flex items-center gap-4 px-5 py-4 text-left hover:bg-gray-50 transition-colors cursor-pointer ${i !== menuItems.length - 1 ? "border-b border-gray-50" : ""}`}
             >
               <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center text-gray-600 flex-shrink-0">
