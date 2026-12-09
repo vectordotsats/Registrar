@@ -23,6 +23,9 @@ import {
   Key,
   FileText,
   Moon,
+  Copy,
+  Share2,
+  Check,
 } from "lucide-react";
 
 interface StaffMember {
@@ -67,6 +70,8 @@ function SettingsPageInner() {
   const [profileName, setProfileName] = useState("");
   const [profileEmail, setProfileEmail] = useState("");
   const [businessNameEdit, setBusinessNameEdit] = useState("");
+  const [businessCode, setBusinessCode] = useState("");
+  const [codeCopied, setCodeCopied] = useState(false);
   const [userRole, setUserRole] = useState("staff");
 
   // UI states
@@ -117,10 +122,13 @@ function SettingsPageInner() {
         if (me.business_id) {
           const { data: biz } = await supabase
             .from("businesses")
-            .select("name")
+            .select("name, code")
             .eq("id", me.business_id)
             .single();
-          if (biz) setBusinessNameEdit(biz.name);
+          if (biz) {
+            setBusinessNameEdit(biz.name);
+            setBusinessCode(biz.code || "");
+          }
         }
       }
     }
@@ -326,6 +334,32 @@ function SettingsPageInner() {
   ].filter((item) => item.show);
 
   // Section header with back button
+  // Staff sign in with this code + their username. Share sends a link that
+  // fills the code in on the staff member's login screen.
+  const copyBusinessCode = async () => {
+    try {
+      await navigator.clipboard.writeText(businessCode);
+      setCodeCopied(true);
+      setTimeout(() => setCodeCopied(false), 2000);
+    } catch {}
+  };
+
+  const shareBusinessCode = async () => {
+    const url = `${window.location.origin}/login?code=${businessCode}`;
+    const text = `Sign in to ${businessNameEdit || "our business"} on Registrar.\nBusiness code: ${businessCode}\n${url}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Registrar sign-in", text });
+      } catch {}
+    } else {
+      try {
+        await navigator.clipboard.writeText(text);
+        setCodeCopied(true);
+        setTimeout(() => setCodeCopied(false), 2000);
+      } catch {}
+    }
+  };
+
   const SectionHeader = ({ title, desc }: { title: string; desc?: string }) => (
     <div className="mb-6">
       <button
@@ -641,6 +675,36 @@ function SettingsPageInner() {
           desc="Manage who can log into the system"
         />
 
+        {businessCode && (
+          <div className="bg-white rounded-2xl border border-gray-200 p-4 mb-4">
+            <p className="text-xs text-gray-500 mb-1">
+              Business code — staff need this to sign in
+            </p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-base font-semibold text-gray-900 font-mono break-all">
+                {businessCode}
+              </p>
+              <div className="flex gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={copyBusinessCode}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-gray-100 text-gray-700 hover:bg-gray-200 cursor-pointer"
+                >
+                  {codeCopied ? <Check size={14} /> : <Copy size={14} />}
+                  {codeCopied ? "Copied" : "Copy"}
+                </button>
+                <button
+                  type="button"
+                  onClick={shareBusinessCode}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-[var(--color-primary-light)] text-[var(--color-primary)] cursor-pointer"
+                >
+                  <Share2 size={14} /> Share
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <button
           onClick={() => setShowCreateModal(true)}
           className="w-full flex items-center justify-center gap-2 py-3 mb-4 bg-[var(--color-primary)] hover:bg-[var(--color-primary-dark)] text-white rounded-xl text-sm font-medium cursor-pointer shadow-sm"
@@ -752,6 +816,7 @@ function SettingsPageInner() {
 
         {showCreateModal && (
           <CreateAccountModal
+            businessCode={businessCode}
             onClose={() => setShowCreateModal(false)}
             onSuccess={() => {
               setShowCreateModal(false);
@@ -856,9 +921,11 @@ function SettingsPageInner() {
 
 // ---- Create Account Modal ----
 function CreateAccountModal({
+  businessCode,
   onClose,
   onSuccess,
 }: {
+  businessCode: string;
   onClose: () => void;
   onSuccess: () => void;
 }) {
@@ -956,6 +1023,14 @@ function CreateAccountModal({
             />
             <p className="text-xs text-gray-400 mt-1">
               Share these details with the staff member
+              {businessCode && (
+                <>
+                  {" "}along with the business code{" "}
+                  <span className="font-mono font-semibold text-gray-600">
+                    {businessCode}
+                  </span>
+                </>
+              )}
             </p>
           </div>
           {error && (

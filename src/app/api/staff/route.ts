@@ -35,10 +35,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Username must be at least 3 characters" }, { status: 400 });
   }
 
-  // Check if username already exists
+  // Usernames are unique per business (staff sign in with business code +
+  // username), so the same username can exist in another business.
   const { data: existing } = await supabase
     .from("users")
     .select("id")
+    .eq("business_id", businessId)
     .eq("username", username.trim().toLowerCase())
     .limit(1);
 
@@ -69,10 +71,20 @@ export async function POST(request: Request) {
   // Set the username AND role on the users table.
   // Don't rely on the DB trigger for role — write it explicitly so staff
   // can never be mistaken for an admin.
-  await adminClient
+  const { error: profileError } = await adminClient
     .from("users")
     .update({ username: username.trim().toLowerCase(), role: "staff" })
     .eq("id", newUser.user.id);
+
+  if (profileError) {
+    // e.g. the same username was created a moment ago (unique per business)
+    await adminClient.auth.admin.deleteUser(newUser.user.id);
+    const taken = profileError.code === "23505";
+    return NextResponse.json(
+      { error: taken ? "Username already taken" : profileError.message },
+      { status: 400 },
+    );
+  }
 
   // Add to staff_members for the sales dropdown
   await supabase.from("staff_members").insert({ name: name.trim(), business_id: businessId });

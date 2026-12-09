@@ -1,9 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { createClient } from "@/lib/supabase-browser";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
+
+const CODES_KEY = "registrar.businessCodes";
+
+// Same shape the database stores: lowercase letters and numbers only
+const normaliseCode = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+const noSubscribe = () => () => {};
+const readSavedCodes = () => {
+  try {
+    return localStorage.getItem(CODES_KEY) || "[]";
+  } catch {
+    return "[]";
+  }
+};
+const readLinkCode = () =>
+  new URLSearchParams(window.location.search).get("code") || "";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -15,6 +31,29 @@ export default function LoginPage() {
   const supabase = createClient();
   const [loginMode, setLoginMode] = useState<"email" | "username">("username");
   const [username, setUsername] = useState("");
+  // Business codes used on this device (most recent first). The last one is
+  // filled in for the user; the rest show as suggestions on the field.
+  // A shared link like /login?code=mamaputfoods fills it in too.
+  const savedRaw = useSyncExternalStore(noSubscribe, readSavedCodes, () => "[]");
+  const linkCode = useSyncExternalStore(noSubscribe, readLinkCode, () => "");
+  const savedCodes = useMemo<string[]>(() => {
+    try {
+      const v = JSON.parse(savedRaw);
+      return Array.isArray(v) ? v : [];
+    } catch {
+      return [];
+    }
+  }, [savedRaw]);
+  const [typedCode, setTypedCode] = useState<string | null>(null);
+  const businessCode =
+    typedCode ?? (normaliseCode(linkCode) || savedCodes[0] || "");
+
+  const rememberCode = (code: string) => {
+    const codes = [code, ...savedCodes.filter((c) => c !== code)].slice(0, 5);
+    try {
+      localStorage.setItem(CODES_KEY, JSON.stringify(codes));
+    } catch {}
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,11 +67,14 @@ export default function LoginPage() {
       const res = await fetch("/api/auth/username", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: username.trim() }),
+        body: JSON.stringify({
+          businessCode: normaliseCode(businessCode),
+          username: username.trim(),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Username not found");
+        setError(data.error || "Wrong business code, username or password");
         setLoading(false);
         return;
       }
@@ -45,10 +87,16 @@ export default function LoginPage() {
     });
 
     if (signInError) {
-      setError("Invalid credentials");
+      setError(
+        loginMode === "username"
+          ? "Wrong business code, username or password"
+          : "Invalid credentials",
+      );
       setLoading(false);
       return;
     }
+
+    if (loginMode === "username") rememberCode(normaliseCode(businessCode));
 
     router.push("/dashboard");
     router.refresh();
@@ -128,6 +176,34 @@ export default function LoginPage() {
                   />
                 </div>
               ) : (
+                <>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Business code
+                  </label>
+                  <input
+                    type="text"
+                    value={businessCode}
+                    onChange={(e) =>
+                      setTypedCode(normaliseCode(e.target.value))
+                    }
+                    list="saved-business-codes"
+                    placeholder="e.g. mamaputfoods"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    required
+                    className="w-full px-4 py-3 rounded-xl border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
+                  />
+                  <datalist id="saved-business-codes">
+                    {savedCodes.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                  <p className="text-xs text-gray-400 mt-1">
+                    Ask your admin if you don&apos;t have it
+                  </p>
+                </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Username
@@ -137,10 +213,13 @@ export default function LoginPage() {
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="Enter your username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
                     required
                     className="w-full px-4 py-3 rounded-xl border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
                   />
                 </div>
+                </>
               )}
 
               {/* Password */}

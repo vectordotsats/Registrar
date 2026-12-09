@@ -18,12 +18,21 @@ export async function POST(request: Request) {
     { auth: { autoRefreshToken: false, persistSession: false } }
   );
 
-  // 1. Create the business first
-  const { data: business, error: bizError } = await adminClient
-    .from("businesses")
-    .insert({ name: businessName.trim() })
-    .select()
-    .single();
+  // 1. Create the business first. The database gives it a code from its name
+  //    (migration 07). Retry if another business grabbed the same code at the
+  //    same instant.
+  let business = null;
+  let bizError = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await adminClient
+      .from("businesses")
+      .insert({ name: businessName.trim() })
+      .select()
+      .single();
+    business = res.data;
+    bizError = res.error;
+    if (!bizError || bizError.code !== "23505") break;
+  }
 
   if (bizError || !business) {
     return NextResponse.json({ error: bizError?.message || "Failed to create business" }, { status: 400 });
