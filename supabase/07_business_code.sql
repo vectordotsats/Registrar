@@ -2,8 +2,9 @@
 -- Registrar — Business codes for staff sign-in (idempotent)
 --
 -- Staff sign in with: business code + username + password.
--- The code is made from the business name ("Mama Put Foods" -> "mama-put-foods").
--- If that code is already taken, a number is added: mama-put-foods-2, -3, ...
+-- The code is made from the business name, letters and numbers only:
+-- "Mama Put Foods" -> "mamaputfoods". If that is taken, a number is added:
+-- mamaputfoods2, mamaputfoods3, ...
 -- Usernames only need to be unique inside one business.
 --
 -- Run this in the Supabase SQL Editor BEFORE deploying the app change.
@@ -14,7 +15,13 @@
 ALTER TABLE public.businesses
   ADD COLUMN IF NOT EXISTS code text;
 
--- 2. Name -> code base: accents removed, lowercase, letters/numbers only, words joined by "-", max 30 chars
+-- If an earlier version of this script already ran, clear its hyphenated codes
+-- so step 5 rebuilds them (oldest business first).
+ALTER TABLE public.businesses ALTER COLUMN code DROP NOT NULL;
+DROP TRIGGER IF EXISTS businesses_set_code ON public.businesses;
+UPDATE public.businesses SET code = NULL WHERE code ~ '[^a-z0-9]';
+
+-- 2. Name -> code base: accents removed, lowercase, letters/numbers only (no spaces or hyphens), max 30 chars
 CREATE OR REPLACE FUNCTION public.business_code_base(p_name text)
 RETURNS text
 LANGUAGE sql
@@ -22,20 +29,20 @@ IMMUTABLE
 AS $$
   SELECT coalesce(
     nullif(
-      trim(BOTH '-' FROM left(
-        trim(BOTH '-' FROM regexp_replace(
+      left(
+        regexp_replace(
           -- strip accents first: "Ọ̀jà Èkó" -> "oja eko"
           regexp_replace(normalize(lower(coalesce(p_name, '')), NFD), '[\u0300-\u036f]', '', 'g'),
-          '[^a-z0-9]+', '-', 'g')),
+          '[^a-z0-9]', '', 'g'),
         30
-      )),
+      ),
       ''
     ),
     'business'
   );
 $$;
 
--- 3. First free code for a name: base, base-2, base-3, ...
+-- 3. First free code for a name: base, base2, base3, ...
 CREATE OR REPLACE FUNCTION public.generate_business_code(p_name text, p_exclude uuid DEFAULT NULL)
 RETURNS text
 LANGUAGE plpgsql
@@ -51,7 +58,7 @@ BEGIN
       AND (p_exclude IS NULL OR id <> p_exclude)
   ) LOOP
     v_n := v_n + 1;
-    v_candidate := v_base || '-' || v_n;
+    v_candidate := v_base || v_n;
   END LOOP;
   RETURN v_candidate;
 END;
@@ -77,7 +84,8 @@ CREATE TRIGGER businesses_set_code
   BEFORE INSERT OR UPDATE OF code ON public.businesses
   FOR EACH ROW EXECUTE FUNCTION public.set_business_code();
 
--- 5. Backfill existing businesses (oldest first, so the earliest business keeps the clean code)
+-- 5. Backfill existing businesses (oldest first, so the earliest business keeps the clean code).
+--    Also redoes any code from an earlier version of this script that had hyphens.
 DO $$
 DECLARE
   b record;
