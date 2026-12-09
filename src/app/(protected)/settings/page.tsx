@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 import { getBusinessId } from "@/lib/utils";
 import ReportsContent from "@/components/ui/ReportsContent";
+import BusinessDetails from "@/components/ui/BusinessDetails";
 import ConfirmModal from "@/components/ui/ConfirmModal";
 import {
   User,
@@ -175,21 +176,6 @@ function SettingsPageInner() {
       body: JSON.stringify({ action: "update_profile", name: profileName }),
     });
     setMsg(res.ok ? "Name updated successfully" : "Failed to update");
-    setSaving(false);
-  };
-
-  const saveBusinessName = async () => {
-    setSaving(true);
-    setMsg("");
-    const res = await fetch("/api/staff/profile", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "update_business",
-        businessName: businessNameEdit,
-      }),
-    });
-    setMsg(res.ok ? "Business name updated" : "Failed to update");
     setSaving(false);
   };
 
@@ -577,29 +563,16 @@ function SettingsPageInner() {
       <div className="max-w-xl">
         <SectionHeader
           title="Business Details"
-          desc="Your business information"
+          desc="Your business name and the code staff sign in with"
         />
-        <div className="bg-white rounded-2xl border border-gray-200 p-6 space-y-5">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Business name
-            </label>
-            <input
-              type="text"
-              value={businessNameEdit}
-              onChange={(e) => setBusinessNameEdit(e.target.value)}
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
-            />
-          </div>
-          {msg && <p className="text-sm text-green-600">{msg}</p>}
-          <button
-            onClick={saveBusinessName}
-            disabled={saving}
-            className="w-full py-3 bg-[var(--color-primary)] hover:bg-[var(--color-primary-dark)] text-white rounded-xl text-sm font-medium cursor-pointer disabled:opacity-60"
-          >
-            {saving ? "Saving..." : "Save changes"}
-          </button>
-        </div>
+        <BusinessDetails
+          initialName={businessNameEdit}
+          initialCode={businessCode}
+          onSaved={(name, code) => {
+            setBusinessNameEdit(name);
+            setBusinessCode(code);
+          }}
+        />
 
         {confirmAction && (
           <ConfirmModal

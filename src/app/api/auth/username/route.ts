@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { createHmac } from "crypto";
 import { NextResponse } from "next/server";
+import { normaliseBusinessCode } from "@/lib/businessCode";
 
 // POST — resolve business code + username to the internal sign-in email.
 //
@@ -12,9 +13,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
   const username = String(body.username ?? "").trim().toLowerCase();
   // Codes are lowercase letters and numbers only ("mamaputfoods2")
-  const businessCode = String(body.businessCode ?? "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
+  const businessCode = normaliseBusinessCode(String(body.businessCode ?? ""));
 
   if (!username || !businessCode) {
     return NextResponse.json(

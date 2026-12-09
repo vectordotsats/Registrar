@@ -4,11 +4,11 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { createClient } from "@/lib/supabase-browser";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { normaliseBusinessCode } from "@/lib/businessCode";
 
 const CODES_KEY = "registrar.businessCodes";
 
-// Same shape the database stores: lowercase letters and numbers only
-const normaliseCode = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+const normaliseCode = normaliseBusinessCode;
 
 const noSubscribe = () => () => {};
 const readSavedCodes = () => {

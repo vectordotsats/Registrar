@@ -1,6 +1,11 @@
 import { createClient } from "@supabase/supabase-js";
 import { createClient as createServerClient } from "@/lib/supabase-server";
 import { NextResponse } from "next/server";
+import {
+  BUSINESS_CODE_MAX,
+  BUSINESS_CODE_MIN,
+  normaliseBusinessCode,
+} from "@/lib/businessCode";
 
 // PUT — update user profile or reset password
 export async function PUT(request: Request) {
@@ -61,12 +66,36 @@ export async function PUT(request: Request) {
       { auth: { autoRefreshToken: false, persistSession: false } }
     );
 
-    await adminClient
-      .from("businesses")
-      .update({ name: businessName.trim() })
-      .eq("id", profile.business_id);
+    const update: { name: string; code?: string } = { name: businessName.trim() };
 
-    return NextResponse.json({ success: true });
+    // Optional: new business code (staff sign in with it)
+    if (typeof body.businessCode === "string") {
+      const code = normaliseBusinessCode(body.businessCode);
+      if (code.length < BUSINESS_CODE_MIN || code.length > BUSINESS_CODE_MAX) {
+        return NextResponse.json(
+          { error: `Business code must be ${BUSINESS_CODE_MIN}–${BUSINESS_CODE_MAX} letters or numbers` },
+          { status: 400 },
+        );
+      }
+      update.code = code;
+    }
+
+    const { data: saved, error } = await adminClient
+      .from("businesses")
+      .update(update)
+      .eq("id", profile.business_id)
+      .select("name, code")
+      .limit(1);
+
+    if (error) {
+      const taken = error.code === "23505";
+      return NextResponse.json(
+        { error: taken ? "That business code is already taken" : error.message },
+        { status: taken ? 409 : 400 },
+      );
+    }
+
+    return NextResponse.json({ success: true, business: saved?.[0] });
   }
 
   // Action: change own password
