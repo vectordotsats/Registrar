@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 import { useAuth } from "@/components/layout/AuthProvider";
 import { useNavHome } from "@/lib/navHome";
+import { useToast } from "@/components/ui/Toast";
 import { formatDate, getBusinessId } from "@/lib/utils";
 import ConfirmModal from "@/components/ui/ConfirmModal";
 import { Search, Plus, Loader2, Truck, X, Edit2, Trash2 } from "lucide-react";
@@ -63,10 +64,20 @@ export default function SuppliersPage() {
       (s.notes || "").toLowerCase().includes(search.toLowerCase()),
   );
 
+  const toast = useToast();
   const handleDelete = async (supplier: Supplier) => {
-    await supabase.from("suppliers").delete().eq("id", supplier.id);
+    const { data, error } = await supabase
+      .from("suppliers")
+      .delete()
+      .eq("id", supplier.id)
+      .select("id");
     setDeleting(null);
     fetchSuppliers();
+    if (error || !data?.length) {
+      toast(error?.message || `Couldn't delete ${supplier.name}`, "error");
+    } else {
+      toast(`Deleted ${supplier.name}`);
+    }
   };
 
   if (!isAdmin) {
@@ -193,9 +204,10 @@ export default function SuppliersPage() {
       {showAddModal && (
         <SupplierModal
           onClose={() => setShowAddModal(false)}
-          onSuccess={() => {
+          onSuccess={(name) => {
             setShowAddModal(false);
             fetchSuppliers();
+            toast(`Added ${name}`);
           }}
         />
       )}
@@ -203,9 +215,10 @@ export default function SuppliersPage() {
         <SupplierModal
           supplier={editing}
           onClose={() => setEditing(null)}
-          onSuccess={() => {
+          onSuccess={(name) => {
             setEditing(null);
             fetchSuppliers();
+            toast(`Saved ${name}`);
           }}
         />
       )}
@@ -231,7 +244,7 @@ function SupplierModal({
 }: {
   supplier?: Supplier;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (name: string) => void;
 }) {
   const supabase = createClient();
   const [loading, setLoading] = useState(false);
@@ -278,7 +291,7 @@ function SupplierModal({
       setError(dbError.message);
       setLoading(false);
     } else {
-      onSuccess();
+      onSuccess(payload.name);
     }
   };
 

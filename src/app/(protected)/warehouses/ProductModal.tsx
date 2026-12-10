@@ -10,7 +10,7 @@ import { useAuth } from "@/components/layout/AuthProvider";
 interface Props {
   product?: Product | null;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (summary?: string) => void;
 }
 
 export default function ProductModal({ product, onClose, onSuccess }: Props) {
@@ -81,7 +81,9 @@ export default function ProductModal({ product, onClose, onSuccess }: Props) {
       setError("Couldn't remove this product. Refresh and try again.");
       return;
     }
-    onSuccess();
+    onSuccess(
+      `${removeMode === "archive" ? "Archived" : "Deleted"} ${product.name}`,
+    );
   };
 
   const [form, setForm] = useState({
@@ -136,7 +138,7 @@ export default function ProductModal({ product, onClose, onSuccess }: Props) {
       setError(dbError.message);
       setLoading(false);
     } else {
-      onSuccess();
+      onSuccess(`${isEdit ? "Saved" : "Added"} ${form.name.trim()}`);
     }
   };
 

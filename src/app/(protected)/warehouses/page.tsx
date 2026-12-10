@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 import { useAuth } from "@/components/layout/AuthProvider";
 import {
@@ -28,6 +29,7 @@ import {
 import WarehouseModal from "./WarehouseModal";
 import MovementModal from "./MovementModal";
 import { useNavHome } from "@/lib/navHome";
+import { useToast } from "@/components/ui/Toast";
 
 type Tab = "warehouses" | "movements";
 
@@ -92,7 +94,18 @@ function groupMovements(movements: StockMovement[]): MovementGroup[] {
   return order.map((k) => map.get(k)!);
 }
 
+// The open warehouse lives in the URL (/warehouses?w=<id>), so the phone's
+// back button returns to the list and a refresh keeps your place.
+// useSearchParams needs a Suspense boundary for the static build.
 export default function WarehousesPage() {
+  return (
+    <Suspense fallback={null}>
+      <WarehousesPageInner />
+    </Suspense>
+  );
+}
+
+function WarehousesPageInner() {
   const supabase = createClient();
   const { userRole } = useAuth();
   const [loading, setLoading] = useState(true);
@@ -103,9 +116,13 @@ export default function WarehousesPage() {
   const [stockRows, setStockRows] = useState<WarehouseStock[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
 
-  const [selectedWarehouse, setSelectedWarehouse] = useState<Warehouse | null>(
-    null,
-  );
+  const searchParams = useSearchParams();
+  const selectedId = searchParams.get("w");
+  // Always the current record (e.g. after a rename); null if it was deleted
+  const selectedWarehouse =
+    warehouses.find((w) => w.id === selectedId) || null;
+  // Opened from the list in this visit -> "back" can simply go back in history
+  const openedHere = useRef(false);
   const [search, setSearch] = useState("");
   const [warehouseSearch, setWarehouseSearch] = useState("");
 
@@ -160,6 +177,7 @@ export default function WarehousesPage() {
   products.forEach((p) => (productById[p.id] = p));
 
   const isAdmin = userRole === "admin";
+  const toast = useToast();
 
   const closeModals = () => {
     setShowWarehouseModal(false);
@@ -167,18 +185,35 @@ export default function WarehousesPage() {
     setMovement(null);
   };
 
+  const openWarehouse = (w: Warehouse) => {
+    setSearch("");
+    openedHere.current = true;
+    window.history.pushState(null, "", `/warehouses?w=${w.id}`);
+  };
+
+  const closeWarehouse = () => {
+    setSearch("");
+    if (openedHere.current) {
+      openedHere.current = false;
+      window.history.back();
+    } else {
+      // Arrived straight on a warehouse (refresh / link): don't leave the app
+      window.history.replaceState(null, "", "/warehouses");
+    }
+  };
+
   // Warehouses icon tapped while already here -> back to the warehouse list
   useNavHome("/warehouses", () => {
     closeModals();
-    setSelectedWarehouse(null);
     setSearch("");
     setWarehouseSearch("");
     setTab("warehouses");
   });
 
-  const onModalSuccess = () => {
+  const onModalSuccess = (summary?: string) => {
     closeModals();
     fetchData();
+    if (summary) toast(summary);
   };
 
   if (loading) {
@@ -215,10 +250,7 @@ export default function WarehousesPage() {
     return (
       <div>
         <button
-          onClick={() => {
-            setSelectedWarehouse(null);
-            setSearch("");
-          }}
+          onClick={closeWarehouse}
           className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 mb-4 cursor-pointer"
         >
           <ArrowLeft size={18} /> All warehouses
@@ -521,7 +553,7 @@ export default function WarehousesPage() {
                 return (
                   <div
                     key={w.id}
-                    onClick={() => setSelectedWarehouse(w)}
+                    onClick={() => openWarehouse(w)}
                     className="bg-white rounded-2xl border border-gray-200 p-5 hover:border-[var(--color-primary)] hover:shadow-sm transition-all cursor-pointer group"
                   >
                     <div className="flex items-start justify-between mb-4">

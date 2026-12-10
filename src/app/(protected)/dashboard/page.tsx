@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase-browser";
 import { useAuth } from "@/components/layout/AuthProvider";
 import { countLabel, formatQty, timeAgo } from "@/lib/utils";
+import MovementModal from "../warehouses/MovementModal";
+import { useToast } from "@/components/ui/Toast";
+import type { Product, Warehouse as WarehouseRow } from "@/types";
 import {
   Package,
   Warehouse,
@@ -12,6 +15,11 @@ import {
   History,
   PackageX,
   Loader2,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  ArrowRightLeft,
+  ChevronDown,
+  Plus,
 } from "lucide-react";
 
 const MOVEMENT_STYLES: Record<string, { label: string; color: string }> = {
@@ -46,23 +54,27 @@ export default function DashboardPage() {
   const isAdmin = userRole === "admin";
 
   const [products, setProducts] = useState<ProductRow[]>([]);
-  const [warehouses, setWarehouses] = useState<{ id: string; name: string }[]>(
-    [],
-  );
+  const [warehouses, setWarehouses] = useState<WarehouseRow[]>([]);
   const [stockRows, setStockRows] = useState<
     { warehouse_id: string; product_id: string; quantity: number }[]
   >([]);
   const [movements, setMovements] = useState<Movement[]>([]);
   const [loading, setLoading] = useState(true);
+  const toast = useToast();
+  // Quick action open on Home (stock in / out / transfer), optionally for one product
+  const [movement, setMovement] = useState<{
+    op: "in" | "out" | "transfer";
+    productId?: string;
+  } | null>(null);
+  const [showAllLow, setShowAllLow] = useState(false);
 
-  useEffect(() => {
-    const load = async () => {
+  const load = useCallback(async () => {
       const [productsRes, warehousesRes, stockRes, movementsRes] =
         await Promise.all([
           supabase
             .from("products")
             .select("*"),
-          supabase.from("warehouses").select("id, name"),
+          supabase.from("warehouses").select("*").order("name"),
           supabase
             .from("warehouse_stock")
             .select("warehouse_id, product_id, quantity"),
@@ -84,15 +96,27 @@ export default function DashboardPage() {
       setStockRows(stockRes.data || []);
       setMovements((movementsRes.data as unknown as Movement[]) || []);
       setLoading(false);
-    };
-    load();
   }, [supabase]);
+
+  // Load on open (load only sets state after its requests finish)
+  useEffect(() => {
+    const run = async () => {
+      await load();
+    };
+    run();
+  }, [load]);
 
   // Aggregate stock per product across warehouses
   const totalByProduct: Record<string, number> = {};
   stockRows.forEach((row) => {
     totalByProduct[row.product_id] =
       (totalByProduct[row.product_id] || 0) + row.quantity;
+  });
+
+  // warehouseId -> productId -> qty (what the stock dialog needs)
+  const stockMap: Record<string, Record<string, number>> = {};
+  stockRows.forEach((r) => {
+    (stockMap[r.warehouse_id] ||= {})[r.product_id] = r.quantity;
   });
 
   const topStocked = products
@@ -126,7 +150,7 @@ export default function DashboardPage() {
 
   return (
     <div>
-      <div className="mb-8">
+      <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-900">
           Welcome back, {userName || "there"}
         </h1>
@@ -142,6 +166,39 @@ export default function DashboardPage() {
           </Link>
         )}
       </div>
+
+      {/* Quick actions — the most common jobs, one tap from Home */}
+      {warehouses.length > 0 ? (
+        <div
+          className={`grid ${warehouses.length > 1 ? "grid-cols-3" : "grid-cols-2"} gap-2 sm:gap-3 mb-6 sm:max-w-xl`}
+        >
+          <QuickAction
+            primary
+            icon={<ArrowDownToLine size={18} />}
+            label="Stock in"
+            onClick={() => setMovement({ op: "in" })}
+          />
+          <QuickAction
+            icon={<ArrowUpFromLine size={18} />}
+            label="Stock out"
+            onClick={() => setMovement({ op: "out" })}
+          />
+          {warehouses.length > 1 && (
+            <QuickAction
+              icon={<ArrowRightLeft size={18} />}
+              label="Transfer"
+              onClick={() => setMovement({ op: "transfer" })}
+            />
+          )}
+        </div>
+      ) : (
+        <Link
+          href="/warehouses"
+          className="flex items-center gap-3 mb-6 p-4 rounded-2xl border border-dashed border-gray-300 text-sm text-gray-600 hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors"
+        >
+          <Plus size={18} /> Add your first warehouse to start recording stock
+        </Link>
+      )}
 
       {/* Main stat cards — 2×2 on phones, one row on wider screens */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-8">
@@ -175,6 +232,70 @@ export default function DashboardPage() {
           href={outOfStockCount ? "#running-low" : undefined}
         />
       </div>
+
+      {/* Running low — first thing to act on; combined across all warehouses */}
+      {restockList.length > 0 && (
+        <div id="running-low" className="mb-8 scroll-mt-6">
+          <div className="flex items-baseline justify-between mb-3">
+            <h2 className="text-sm font-semibold text-gray-900">Running low</h2>
+            <span className="text-xs text-gray-400">
+              {countLabel(restockList.length, "product")}
+            </span>
+          </div>
+          <div className="bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100 overflow-hidden">
+            {(showAllLow ? restockList : restockList.slice(0, 5)).map((p) => {
+              const out = p.total <= 0;
+              return (
+                <div key={p.id} className="flex items-center gap-3 px-4 py-3">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      out ? "bg-red-50" : "bg-amber-50"
+                    }`}
+                  >
+                    {out ? (
+                      <PackageX size={17} className="text-red-500" />
+                    ) : (
+                      <AlertTriangle size={17} className="text-amber-500" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-gray-900 truncate">
+                      {p.name}
+                    </p>
+                    <p
+                      className={`text-xs font-medium ${
+                        out ? "text-red-500" : "text-amber-600"
+                      }`}
+                    >
+                      {out ? "Out of stock" : `${formatQty(p.total, p.unit)} left`}
+                    </p>
+                  </div>
+                  {warehouses.length > 0 && (
+                    <button
+                      onClick={() => setMovement({ op: "in", productId: p.id })}
+                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-[var(--color-primary)] bg-[var(--color-primary-light)] hover:opacity-90 active:scale-95 transition cursor-pointer"
+                    >
+                      <ArrowDownToLine size={14} /> Restock
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {restockList.length > 5 && (
+            <button
+              onClick={() => setShowAllLow((v) => !v)}
+              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-gray-500 hover:text-gray-700 cursor-pointer"
+            >
+              {showAllLow ? "Show less" : `Show all ${restockList.length}`}
+              <ChevronDown
+                size={14}
+                className={`transition-transform ${showAllLow ? "rotate-180" : ""}`}
+              />
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         {/* Top 5 most stocked items */}
@@ -272,64 +393,24 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Low / out of stock — combined across all warehouses */}
-        {restockList.length > 0 && (
-          <div id="running-low" className="xl:col-span-2 scroll-mt-6">
-            <h2 className="text-sm font-semibold text-gray-900 mb-3">
-              Running low
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-              {restockList.map((p) => {
-                const out = p.total <= 0;
-                return (
-                  <div
-                    key={p.id}
-                    className={`rounded-2xl border p-4 ${
-                      out
-                        ? "border-red-200 bg-red-50/40"
-                        : "border-amber-200 bg-amber-50/40"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2 mb-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-gray-900 truncate">
-                          {p.name}
-                        </p>
-                        <p className="text-xs text-gray-400 truncate">
-                          {p.category}
-                        </p>
-                      </div>
-                      {out ? (
-                        <PackageX
-                          size={18}
-                          className="text-red-500 flex-shrink-0"
-                        />
-                      ) : (
-                        <AlertTriangle
-                          size={18}
-                          className="text-amber-500 flex-shrink-0"
-                        />
-                      )}
-                    </div>
-                    <p
-                      className={`text-lg font-bold ${
-                        out ? "text-red-600" : "text-amber-600"
-                      }`}
-                    >
-                      {out
-                        ? "Out of stock"
-                        : `${formatQty(p.total, p.unit)} left`}
-                    </p>
-                    <p className="text-xs text-gray-400 mt-0.5">
-                      across all warehouses
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </div>
+
+      {movement && (
+        <MovementModal
+          warehouses={warehouses}
+          products={products as unknown as Product[]}
+          stock={stockMap}
+          defaultOperation={movement.op}
+          defaultWarehouseId={warehouses.length === 1 ? warehouses[0].id : ""}
+          defaultProductId={movement.productId}
+          onClose={() => setMovement(null)}
+          onSuccess={(summary) => {
+            setMovement(null);
+            load();
+            toast(summary);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -372,5 +453,31 @@ function StatTile({
     </a>
   ) : (
     <div className={cls}>{body}</div>
+  );
+}
+
+function QuickAction({
+  icon,
+  label,
+  onClick,
+  primary,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+  primary?: boolean;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2 py-3 px-2 rounded-2xl text-xs sm:text-sm font-medium transition active:scale-95 cursor-pointer ${
+        primary
+          ? "bg-[var(--color-primary)] hover:bg-[var(--color-primary-dark)] text-white shadow-sm"
+          : "bg-white border border-gray-200 text-gray-700 hover:border-gray-300"
+      }`}
+    >
+      {icon}
+      {label}
+    </button>
   );
 }

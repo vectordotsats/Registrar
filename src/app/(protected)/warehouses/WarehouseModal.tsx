@@ -9,7 +9,7 @@ import { X, Loader2, Trash2 } from "lucide-react";
 interface Props {
   warehouse?: Warehouse | null;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (summary?: string) => void;
 }
 
 export default function WarehouseModal({ warehouse, onClose, onSuccess }: Props) {
@@ -37,7 +37,7 @@ export default function WarehouseModal({ warehouse, onClose, onSuccess }: Props)
       setError(dbError.message);
       setDeleting(false);
     } else {
-      onSuccess();
+      onSuccess(`Deleted ${warehouse.name}`);
     }
   };
 
@@ -69,7 +69,7 @@ export default function WarehouseModal({ warehouse, onClose, onSuccess }: Props)
       setError(dbError.message);
       setLoading(false);
     } else {
-      onSuccess();
+      onSuccess(isEdit ? `Saved ${form.name.trim()}` : `Added ${form.name.trim()}`);
     }
   };
 

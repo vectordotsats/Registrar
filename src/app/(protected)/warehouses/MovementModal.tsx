@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { createClient } from "@/lib/supabase-browser";
 import { useAuth } from "@/components/layout/AuthProvider";
-import { getBusinessId, formatQty, pluralise } from "@/lib/utils";
+import { countLabel, getBusinessId, formatQty, pluralise } from "@/lib/utils";
 import type { Product, Warehouse } from "@/types";
 import {
   X,
@@ -32,7 +32,8 @@ interface Props {
   defaultWarehouseId?: string;
   defaultProductId?: string;
   onClose: () => void;
-  onSuccess: () => void;
+  // Called with a plain summary, e.g. "Recorded 7 bags of Garri into Main Store"
+  onSuccess: (summary: string) => void;
 }
 
 const OPS: { id: Op; label: string; icon: React.ReactNode }[] = [
@@ -252,7 +253,19 @@ export default function MovementModal({
       }
     }
     setLoading(false);
-    onSuccess();
+    onSuccess(summarise());
+  };
+
+  const summarise = () => {
+    const name = (id: string) =>
+      warehouses.find((w) => w.id === id)?.name || "the warehouse";
+    const what =
+      lines.length === 1
+        ? `${formatQty(lines[0].quantity, lines[0].unit)} of ${lines[0].name}`
+        : countLabel(lines.length, "item");
+    if (op === "in") return `Recorded ${what} into ${name(toId)}`;
+    if (op === "out") return `Stocked out ${what} from ${name(fromId)}`;
+    return `Moved ${what} from ${name(fromId)} to ${name(toId)}`;
   };
 
   const wOptions = (

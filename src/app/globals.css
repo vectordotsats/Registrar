@@ -10,6 +10,9 @@
 }
 
 .dark {
+  /* Purple tint for chips and soft buttons: dark in dark mode */
+  --color-primary-light: #2a2547;
+  --color-accent-light: #3a1f24;
   --color-bg: #0f0f14;
   --color-bg-card: #1a1a24;
   --color-bg-hover: #22222e;
@@ -38,7 +41,10 @@
 
 .dark .border-gray-200,
 .dark .border-gray-100,
-.dark .border-gray-50 {
+.dark .border-gray-50,
+.dark .divide-gray-200 > *,
+.dark .divide-gray-100 > *,
+.dark .divide-gray-50 > * {
   border-color: #2a2a3a !important;
 }
 
@@ -207,4 +213,17 @@ body {
 ::-webkit-scrollbar-thumb {
   background: #d1d5db;
   border-radius: 3px;
+}
+/* Toasts (components/ui/Toast.tsx) */
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes toastOut {
+  to { opacity: 0; transform: translateY(8px); }
+}
+.toast { animation: toastIn 0.22s ease-out; }
+.toast-leave { animation: toastOut 0.2s ease-in forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .toast, .toast-leave { animation: none; }
 }

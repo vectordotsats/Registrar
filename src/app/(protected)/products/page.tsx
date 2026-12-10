@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/layout/AuthProvider";
 import { useNavHome } from "@/lib/navHome";
+import { useToast } from "@/components/ui/Toast";
 import ProductModal from "../warehouses/ProductModal";
 import ProductLocationsModal, {
   type ProductLocation,
@@ -26,6 +27,7 @@ export default function ProductsPage() {
   const supabase = createClient();
   const { userRole } = useAuth();
   const isAdmin = userRole === "admin";
+  const toast = useToast();
 
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [stockRows, setStockRows] = useState<
@@ -79,6 +81,7 @@ export default function ProductsPage() {
       return;
     }
     fetchData();
+    toast(`Restored ${allProducts.find((p) => p.id === id)?.name || "product"}`);
   };
 
   // Total stock per product across all warehouses
@@ -126,9 +129,10 @@ export default function ProductsPage() {
     setSearch("");
     setShowArchived(false);
   });
-  const onSuccess = () => {
+  const onSuccess = (summary?: string) => {
     closeModal();
     fetchData();
+    if (summary) toast(summary);
   };
 
   if (loading) {
