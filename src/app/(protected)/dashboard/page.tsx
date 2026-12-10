@@ -61,9 +61,7 @@ export default function DashboardPage() {
         await Promise.all([
           supabase
             .from("products")
-            .select(
-              "id, name, category, selling_price, low_stock_threshold, unit",
-            ),
+            .select("*"),
           supabase.from("warehouses").select("id, name"),
           supabase
             .from("warehouse_stock")
@@ -76,7 +74,12 @@ export default function DashboardPage() {
             .order("created_at", { ascending: false })
             .limit(6),
         ]);
-      setProducts((productsRes.data as ProductRow[]) || []);
+      // Skip archived products (no stock, kept only for history)
+      setProducts(
+        ((productsRes.data as (ProductRow & { archived_at?: string | null })[]) || []).filter(
+          (p) => !p.archived_at,
+        ),
+      );
       setWarehouses(warehousesRes.data || []);
       setStockRows(stockRes.data || []);
       setMovements((movementsRes.data as unknown as Movement[]) || []);

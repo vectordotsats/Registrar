@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { createClient } from "@/lib/supabase-browser";
+import { useAuth } from "@/components/layout/AuthProvider";
 import { getBusinessId, formatQty } from "@/lib/utils";
 import type { Product, Warehouse } from "@/types";
 import {
@@ -15,10 +16,6 @@ import {
   Search,
 } from "lucide-react";
 
-interface StaffName {
-  id: string;
-  name: string;
-}
 type Op = "in" | "out" | "transfer";
 interface Line {
   productId: string;
@@ -30,7 +27,6 @@ interface Line {
 interface Props {
   warehouses: Warehouse[];
   products: Product[];
-  staff: StaffName[];
   stock: Record<string, Record<string, number>>; // warehouseId -> productId -> qty
   defaultOperation?: Op;
   defaultWarehouseId?: string;
@@ -51,7 +47,6 @@ const unitOf = (p?: Product | null) =>
 export default function MovementModal({
   warehouses,
   products,
-  staff,
   stock,
   defaultOperation = "in",
   defaultWarehouseId = "",
@@ -60,6 +55,9 @@ export default function MovementModal({
   onSuccess,
 }: Props) {
   const supabase = createClient();
+  // Movements are recorded as whoever is signed in. The database also stamps
+  // the name from the users table (migration 09), so it's always accurate.
+  const { userName } = useAuth();
   const [op, setOp] = useState<Op>(defaultOperation);
   const [fromId, setFromId] = useState(
     defaultOperation === "in" ? "" : defaultWarehouseId,
@@ -67,7 +65,6 @@ export default function MovementModal({
   const [toId, setToId] = useState(
     defaultOperation === "in" ? defaultWarehouseId : "",
   );
-  const [movedBy, setMovedBy] = useState("");
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [query, setQuery] = useState("");
@@ -244,7 +241,7 @@ export default function MovementModal({
         from_warehouse_id: op === "in" ? null : fromId,
         to_warehouse_id: op === "out" ? null : toId,
         quantity: line.quantity,
-        moved_by: movedBy,
+        moved_by: userName,
         notes: notes.trim(),
       });
       if (mErr) {
@@ -476,24 +473,11 @@ export default function MovementModal({
             )}
           </div>
 
-          {/* Done by */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Done by
-            </label>
-            <select
-              value={movedBy}
-              onChange={(e) => setMovedBy(e.target.value)}
-              className="w-full px-4 py-3 rounded-xl border border-gray-300 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] cursor-pointer"
-            >
-              <option value="">Select staff...</option>
-              {staff.map((s) => (
-                <option key={s.id} value={s.name}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Done by — always the signed-in user */}
+          <p className="text-xs text-gray-500 -mt-1">
+            Recorded as{" "}
+            <span className="font-medium text-gray-700">{userName || "you"}</span>
+          </p>
 
           {/* Notes */}
           <div>

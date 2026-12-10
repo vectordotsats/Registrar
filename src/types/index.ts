@@ -13,6 +13,7 @@ export interface Product {
   low_stock_threshold: number;
   unit?: string;
   pack_size?: number;
+  archived_at?: string | null; // set = archived (hidden from lists and pickers)
   created_at: string;
 }
 

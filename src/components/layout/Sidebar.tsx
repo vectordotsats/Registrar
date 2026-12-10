@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { goSectionHome } from "@/lib/navHome";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
@@ -50,14 +51,15 @@ export default function Sidebar({
     window.location.href = "/login";
   };
 
-  // Tapping the tab for the page you're already on (e.g. Account while inside
-  // Reports) clears any ?section=... shallowly; a router navigation to the
-  // same path can stall after a full page load.
+  // Tapping the icon of the section you're already in takes you to that
+  // section's main screen: clears any ?section=... shallowly (a router
+  // navigation to the same path can stall after a full page load) and tells
+  // the page to close its sub-screens (e.g. a warehouse's detail view).
   const handleNavClick = (e: React.MouseEvent, href: string) => {
-    if (pathname === href && window.location.search) {
-      e.preventDefault();
-      window.history.pushState(null, "", href);
-    }
+    if (pathname !== href) return;
+    e.preventDefault();
+    if (window.location.search) window.history.pushState(null, "", href);
+    goSectionHome(href);
   };
 
   const isActive = (href: string) =>

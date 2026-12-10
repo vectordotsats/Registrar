@@ -26,13 +26,9 @@ import {
 } from "lucide-react";
 import WarehouseModal from "./WarehouseModal";
 import MovementModal from "./MovementModal";
+import { useNavHome } from "@/lib/navHome";
 
 type Tab = "warehouses" | "movements";
-
-interface StaffName {
-  id: string;
-  name: string;
-}
 
 const MOVEMENT_STYLES: Record<string, { label: string; color: string }> = {
   in: { label: "Stock in", color: "text-green-600 bg-green-50" },
@@ -105,7 +101,6 @@ export default function WarehousesPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [stockRows, setStockRows] = useState<WarehouseStock[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
-  const [staff, setStaff] = useState<StaffName[]>([]);
 
   const [selectedWarehouse, setSelectedWarehouse] = useState<Warehouse | null>(
     null,
@@ -124,7 +119,7 @@ export default function WarehousesPage() {
   } | null>(null);
 
   const fetchData = useCallback(async () => {
-    const [warehousesRes, productsRes, stockRes, movementsRes, staffRes] =
+    const [warehousesRes, productsRes, stockRes, movementsRes] =
       await Promise.all([
         supabase.from("warehouses").select("*").order("name"),
         supabase.from("products").select("*").order("name"),
@@ -136,17 +131,14 @@ export default function WarehousesPage() {
           )
           .order("created_at", { ascending: false })
           .limit(50),
-        supabase
-          .from("staff_members")
-          .select("id, name")
-          .eq("is_active", true)
-          .order("name"),
       ]);
     setWarehouses(warehousesRes.data || []);
-    setProducts(productsRes.data || []);
+    // Archived products are hidden from lists and pickers
+    setProducts(
+      ((productsRes.data as Product[]) || []).filter((p) => !p.archived_at),
+    );
     setStockRows(stockRes.data || []);
     setMovements((movementsRes.data as unknown as StockMovement[]) || []);
-    setStaff(staffRes.data || []);
     setLoading(false);
   }, [supabase]);
 
@@ -173,6 +165,15 @@ export default function WarehousesPage() {
     setEditingWarehouse(null);
     setMovement(null);
   };
+
+  // Warehouses icon tapped while already here -> back to the warehouse list
+  useNavHome("/warehouses", () => {
+    closeModals();
+    setSelectedWarehouse(null);
+    setSearch("");
+    setWarehouseSearch("");
+    setTab("warehouses");
+  });
 
   const onModalSuccess = () => {
     closeModals();
@@ -386,7 +387,6 @@ export default function WarehousesPage() {
           <MovementModal
             warehouses={warehouses}
             products={products}
-            staff={staff}
             stock={stockMap}
             defaultOperation={movement.op}
             defaultWarehouseId={selectedWarehouse.id}

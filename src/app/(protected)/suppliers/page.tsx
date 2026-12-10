@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 import { useAuth } from "@/components/layout/AuthProvider";
+import { useNavHome } from "@/lib/navHome";
 import { formatDate, getBusinessId } from "@/lib/utils";
 import ConfirmModal from "@/components/ui/ConfirmModal";
 import { Search, Plus, Loader2, Truck, X, Edit2, Trash2 } from "lucide-react";
@@ -28,6 +29,14 @@ export default function SuppliersPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editing, setEditing] = useState<Supplier | null>(null);
   const [deleting, setDeleting] = useState<Supplier | null>(null);
+
+  // Suppliers icon tapped while already here -> clear search, close dialogs
+  useNavHome("/suppliers", () => {
+    setSearch("");
+    setShowAddModal(false);
+    setEditing(null);
+    setDeleting(null);
+  });
 
   // Suppliers are admin-only — send staff back to the dashboard.
   useEffect(() => {

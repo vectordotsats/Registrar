@@ -67,7 +67,7 @@ export default function ReportsContent() {
         await Promise.all([
           supabase
             .from("products")
-            .select("id, name, category, selling_price, low_stock_threshold")
+            .select("*")
             .order("name"),
           supabase.from("warehouses").select("id, name").order("name"),
           supabase
@@ -80,7 +80,14 @@ export default function ReportsContent() {
             )
             .order("created_at", { ascending: false }),
         ]);
-      setProducts((productsRes.data as unknown as ProductRecord[]) || []);
+      // Skip archived products (no stock; their movements still show below)
+      setProducts(
+        (
+          (productsRes.data as unknown as (ProductRecord & {
+            archived_at?: string | null;
+          })[]) || []
+        ).filter((p) => !p.archived_at),
+      );
       setWarehouses((warehousesRes.data as unknown as WarehouseRecord[]) || []);
       setStockRows((stockRes.data as unknown as StockRecord[]) || []);
       setMovements((movementsRes.data as unknown as MovementRecord[]) || []);

@@ -4,7 +4,19 @@ import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase-browser";
 import { formatQtyPieces, getStockStatus } from "@/lib/utils";
 import type { Product } from "@/types";
-import { Plus, Search, Package, Edit2, Loader2, MapPin } from "lucide-react";
+import {
+  Plus,
+  Search,
+  Package,
+  Edit2,
+  Loader2,
+  MapPin,
+  Archive,
+  ChevronDown,
+  RotateCcw,
+} from "lucide-react";
+import { useAuth } from "@/components/layout/AuthProvider";
+import { useNavHome } from "@/lib/navHome";
 import ProductModal from "../warehouses/ProductModal";
 import ProductLocationsModal, {
   type ProductLocation,
@@ -12,8 +24,10 @@ import ProductLocationsModal, {
 
 export default function ProductsPage() {
   const supabase = createClient();
+  const { userRole } = useAuth();
+  const isAdmin = userRole === "admin";
 
-  const [products, setProducts] = useState<Product[]>([]);
+  const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [stockRows, setStockRows] = useState<
     { warehouse_id: string; product_id: string; quantity: number }[]
   >([]);
@@ -34,7 +48,7 @@ export default function ProductsPage() {
         .select("warehouse_id, product_id, quantity"),
       supabase.from("warehouses").select("id, name, location").order("name"),
     ]);
-    setProducts(productsRes.data || []);
+    setAllProducts(productsRes.data || []);
     setStockRows(stockRes.data || []);
     setWarehouses(warehousesRes.data || []);
     setLoading(false);
@@ -43,6 +57,29 @@ export default function ProductsPage() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // Archived products are hidden everywhere except the Archived list below
+  const products = allProducts.filter((p) => !p.archived_at);
+  const archived = allProducts.filter((p) => p.archived_at);
+  const [showArchived, setShowArchived] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [archiveError, setArchiveError] = useState("");
+
+  const restore = async (id: string) => {
+    setArchiveError("");
+    setRestoringId(id);
+    const { data, error } = await supabase
+      .from("products")
+      .update({ archived_at: null })
+      .eq("id", id)
+      .select("id");
+    setRestoringId(null);
+    if (error || !data?.length) {
+      setArchiveError(error?.message || "Couldn't restore this product");
+      return;
+    }
+    fetchData();
+  };
 
   // Total stock per product across all warehouses
   const totalByProduct: Record<string, number> = {};
@@ -81,6 +118,14 @@ export default function ProductsPage() {
     setShowProductModal(false);
     setEditingProduct(null);
   };
+
+  // Products icon tapped while already here -> clear search, close dialogs
+  useNavHome("/products", () => {
+    closeModal();
+    setViewingProduct(null);
+    setSearch("");
+    setShowArchived(false);
+  });
   const onSuccess = () => {
     closeModal();
     fetchData();
@@ -244,6 +289,61 @@ export default function ProductsPage() {
           </div>
         )}
       </div>
+
+      {/* Archived products (admins) */}
+      {isAdmin && archived.length > 0 && (
+        <div className="mt-6">
+          <button
+            onClick={() => setShowArchived((v) => !v)}
+            className="flex items-center gap-2 text-sm font-medium text-gray-500 hover:text-gray-700 cursor-pointer"
+          >
+            <Archive size={15} />
+            Archived ({archived.length})
+            <ChevronDown
+              size={15}
+              className={`transition-transform ${showArchived ? "rotate-180" : ""}`}
+            />
+          </button>
+          {showArchived && (
+            <div className="mt-3 bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100">
+              {archived.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between gap-3 px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-gray-700 truncate">
+                      {p.name}
+                    </p>
+                    <p className="text-xs text-gray-400">
+                      Archived{" "}
+                      {new Date(p.archived_at as string).toLocaleDateString(
+                        "en-NG",
+                        { day: "numeric", month: "short", year: "numeric" },
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => restore(p.id)}
+                    disabled={restoringId === p.id}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--color-primary)] bg-[var(--color-primary-light)] cursor-pointer disabled:opacity-60"
+                  >
+                    {restoringId === p.id ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <RotateCcw size={13} />
+                    )}
+                    Restore
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {archiveError && (
+            <p className="mt-2 text-xs text-red-500">{archiveError}</p>
+          )}
+        </div>
+      )}
 
       {(showProductModal || editingProduct) && (
         <ProductModal
