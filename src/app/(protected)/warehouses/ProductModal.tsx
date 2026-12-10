@@ -214,7 +214,7 @@ export default function ProductModal({ product, onClose, onSuccess }: Props) {
               className="w-full px-4 py-3 rounded-xl border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
             />
             <p className="text-xs text-gray-400 mt-1">
-              If a {form.unit.trim() || "unit"} holds a fixed number of pieces
+              If a {form.unit.trim() || "unit"}{" "}holds a fixed number of pieces
               (e.g. a carton of 40), enter it and we&apos;ll show the piece total
               too.
             </p>

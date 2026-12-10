@@ -86,9 +86,6 @@ export async function POST(request: Request) {
     );
   }
 
-  // Add to staff_members for the sales dropdown
-  await supabase.from("staff_members").insert({ name: name.trim(), business_id: businessId });
-
   return NextResponse.json({ success: true, user_id: newUser.user.id });
 }
 
@@ -109,11 +106,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   }
 
-  const { staff_id, auth_user_id } = await request.json();
-
-  if (staff_id) {
-    await supabase.from("staff_members").delete().eq("id", staff_id);
-  }
+  const { auth_user_id } = await request.json();
 
   if (auth_user_id) {
     const adminClient = createClient(

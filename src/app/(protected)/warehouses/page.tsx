@@ -8,6 +8,7 @@ import {
   formatQty,
   formatQtyPieces,
   getStockStatus,
+  summariseByUnit,
 } from "@/lib/utils";
 import type { Product, StockMovement, Warehouse, WarehouseStock } from "@/types";
 import {
@@ -200,7 +201,16 @@ export default function WarehousesPage() {
         r.product.name.toLowerCase().includes(search.toLowerCase()),
       )
       .sort((a, b) => a.product.name.localeCompare(b.product.name));
-    const totalUnits = Object.values(wStock).reduce((s, q) => s + q, 0);
+    // Per-unit totals ("42 bags · 3 cartons"), never bags + cartons added up
+    const stockedHere = Object.entries(wStock).filter(
+      ([productId, qty]) => qty > 0 && productById[productId],
+    );
+    const stockSummary = summariseByUnit(
+      stockedHere.map(([productId, qty]) => ({
+        qty,
+        unit: productById[productId].unit,
+      })),
+    );
 
     return (
       <div>
@@ -246,13 +256,15 @@ export default function WarehousesPage() {
         {/* Summary */}
         <div className="grid grid-cols-2 gap-4 mb-6">
           <div className="bg-white rounded-2xl border border-gray-200 p-4">
-            <p className="text-xs text-gray-500 mb-1">Products stocked</p>
-            <p className="text-xl font-bold text-gray-900">{rows.length}</p>
+            <p className="text-xs text-gray-500 mb-1">Products in stock</p>
+            <p className="text-xl font-bold text-gray-900">
+              {stockedHere.length}
+            </p>
           </div>
           <div className="bg-white rounded-2xl border border-gray-200 p-4">
-            <p className="text-xs text-gray-500 mb-1">Total units</p>
-            <p className="text-xl font-bold text-gray-900">
-              {totalUnits.toLocaleString()}
+            <p className="text-xs text-gray-500 mb-1">Holding</p>
+            <p className="text-sm font-semibold text-gray-900 leading-snug">
+              {stockSummary}
             </p>
           </div>
         </div>
@@ -496,10 +508,16 @@ export default function WarehousesPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                   {filteredWarehouses.map((w) => {
                 const wStock = stockMap[w.id] || {};
-                const productCount = Object.keys(wStock).filter(
-                  (pid) => wStock[pid] > 0,
-                ).length;
-                const units = Object.values(wStock).reduce((s, q) => s + q, 0);
+                const inStock = Object.entries(wStock).filter(
+                  ([productId, qty]) => qty > 0 && productById[productId],
+                );
+                const productCount = inStock.length;
+                const holding = summariseByUnit(
+                  inStock.map(([productId, qty]) => ({
+                    qty,
+                    unit: productById[productId].unit,
+                  })),
+                );
                 return (
                   <div
                     key={w.id}
@@ -519,7 +537,7 @@ export default function WarehousesPage() {
                             e.stopPropagation();
                             setEditingWarehouse(w);
                           }}
-                          className="p-2 text-gray-300 hover:text-[var(--color-primary)] hover:bg-[var(--color-primary-light)] rounded-lg transition-colors cursor-pointer opacity-0 group-hover:opacity-100"
+                          className="p-2 text-gray-300 hover:text-[var(--color-primary)] hover:bg-[var(--color-primary-light)] rounded-lg transition-colors cursor-pointer sm:opacity-0 sm:group-hover:opacity-100"
                         >
                           <Edit2 size={15} />
                         </button>
@@ -534,16 +552,16 @@ export default function WarehousesPage() {
                       </p>
                     )}
                     <div className="flex items-center gap-4 mt-4 pt-4 border-t border-gray-50">
-                      <div>
+                      <div className="shrink-0">
                         <p className="text-xs text-gray-400">Products</p>
                         <p className="text-sm font-semibold text-gray-900">
                           {productCount}
                         </p>
                       </div>
-                      <div>
-                        <p className="text-xs text-gray-400">Units</p>
-                        <p className="text-sm font-semibold text-gray-900">
-                          {units.toLocaleString()}
+                      <div className="min-w-0">
+                        <p className="text-xs text-gray-400">Holding</p>
+                        <p className="text-sm font-semibold text-gray-900 truncate">
+                          {holding}
                         </p>
                       </div>
                     </div>

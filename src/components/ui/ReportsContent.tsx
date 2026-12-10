@@ -2,7 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase-browser";
-import { timeAgo } from "@/lib/utils";
+import {
+  countLabel,
+  formatQty,
+  summariseByUnit,
+  timeAgo,
+} from "@/lib/utils";
 import { Loader2, Calendar, X, Warehouse, Package } from "lucide-react";
 
 interface ProductRecord {
@@ -11,6 +16,7 @@ interface ProductRecord {
   category: string;
   selling_price: number;
   low_stock_threshold: number;
+  unit?: string | null;
 }
 
 interface WarehouseRecord {
@@ -32,7 +38,7 @@ interface MovementRecord {
   moved_by: string;
   notes: string;
   created_at: string;
-  product: { name: string } | null;
+  product: { name: string; unit?: string | null } | null;
   from_warehouse: { name: string } | null;
   to_warehouse: { name: string } | null;
 }
@@ -76,7 +82,7 @@ export default function ReportsContent() {
           supabase
             .from("stock_movements")
             .select(
-              "id, product_id, type, quantity, moved_by, notes, created_at, product:products(name), from_warehouse:warehouses!stock_movements_from_warehouse_id_fkey(name), to_warehouse:warehouses!stock_movements_to_warehouse_id_fkey(name)",
+              "id, product_id, type, quantity, moved_by, notes, created_at, product:products(name, unit), from_warehouse:warehouses!stock_movements_from_warehouse_id_fkey(name), to_warehouse:warehouses!stock_movements_to_warehouse_id_fkey(name)",
             )
             .order("created_at", { ascending: false }),
         ]);
@@ -154,7 +160,12 @@ export default function ReportsContent() {
       (totalByProduct[row.product_id] || 0) + row.quantity;
   });
 
-  const totalUnits = Object.values(totalByProduct).reduce((s, q) => s + q, 0);
+  // Per-unit totals ("42 bags · 3 cartons"), never bags + cartons added up
+  const stockSummary = summariseByUnit(
+    products.map((p) => ({ qty: totalByProduct[p.id] || 0, unit: p.unit })),
+  );
+  const unitOf: Record<string, string | null | undefined> = {};
+  products.forEach((p) => (unitOf[p.id] = p.unit));
 
   const lowStockItems = products
     .map((p) => ({ ...p, total: totalByProduct[p.id] || 0 }))
@@ -163,11 +174,13 @@ export default function ReportsContent() {
 
   const warehouseSummaries = warehouses.map((w) => {
     const wStock = stockMap[w.id] || {};
-    const units = Object.values(wStock).reduce((s, q) => s + q, 0);
-    const productCount = Object.keys(wStock).filter(
-      (pid) => wStock[pid] > 0,
-    ).length;
-    return { ...w, units, productCount };
+    const inStock = Object.entries(wStock).filter(
+      ([pid, qty]) => qty > 0 && pid in unitOf,
+    );
+    const holding = summariseByUnit(
+      inStock.map(([pid, qty]) => ({ qty, unit: unitOf[pid] })),
+    );
+    return { ...w, holding, productCount: inStock.length };
   });
 
   // ---- Movement aggregations (date-filtered) ----
@@ -177,20 +190,22 @@ export default function ReportsContent() {
     return d >= startDate && d <= endDate;
   });
 
-  const movedIn = filteredMovements
-    .filter((m) => m.type === "in")
-    .reduce((s, m) => s + m.quantity, 0);
-  const movedOut = filteredMovements
-    .filter((m) => m.type === "out")
-    .reduce((s, m) => s + m.quantity, 0);
+  const ins = filteredMovements.filter((m) => m.type === "in");
+  const outs = filteredMovements.filter((m) => m.type === "out");
+  const byUnit = (list: MovementRecord[]) =>
+    summariseByUnit(list.map((m) => ({ qty: m.quantity, unit: m.product?.unit })));
+  const movedIn = ins.length ? byUnit(ins) : "None";
+  const movedOut = outs.length ? byUnit(outs) : "None";
   const transfers = filteredMovements.filter((m) => m.type === "transfer");
 
-  const movedByProduct: Record<string, { name: string; qty: number; count: number }> =
-    {};
+  const movedByProduct: Record<
+    string,
+    { name: string; unit?: string | null; qty: number; count: number }
+  > = {};
   filteredMovements.forEach((m) => {
     const name = m.product?.name || "Unknown";
     if (!movedByProduct[name])
-      movedByProduct[name] = { name, qty: 0, count: 0 };
+      movedByProduct[name] = { name, unit: m.product?.unit, qty: 0, count: 0 };
     movedByProduct[name].qty += m.quantity;
     movedByProduct[name].count++;
   });
@@ -282,28 +297,30 @@ export default function ReportsContent() {
       {/* Overview cards */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
         <div className="bg-white rounded-2xl border border-gray-200 p-4">
-          <p className="text-xs text-gray-500 mb-1">Total units in stock</p>
-          <p className="text-xl font-bold text-gray-900">
-            {totalUnits.toLocaleString()}
+          <p className="text-xs text-gray-500 mb-1">In stock now</p>
+          <p className="text-sm font-semibold text-gray-900 leading-snug">
+            {stockSummary}
           </p>
         </div>
         <div className="bg-white rounded-2xl border border-gray-200 p-4">
           <p className="text-xs text-gray-500 mb-1">Stock in (period)</p>
-          <p className="text-xl font-bold text-green-600">
-            +{movedIn.toLocaleString()}
+          <p className="text-sm font-semibold text-green-600 leading-snug">
+            {movedIn}
           </p>
+          <p className="text-xs text-gray-400">{countLabel(ins.length, "movement")}</p>
         </div>
         <div className="bg-white rounded-2xl border border-gray-200 p-4">
           <p className="text-xs text-gray-500 mb-1">Stock out (period)</p>
-          <p className="text-xl font-bold text-red-600">
-            -{movedOut.toLocaleString()}
+          <p className="text-sm font-semibold text-red-600 leading-snug">
+            {movedOut}
           </p>
+          <p className="text-xs text-gray-400">{countLabel(outs.length, "movement")}</p>
         </div>
         <div className="bg-white rounded-2xl border border-gray-200 p-4">
           <p className="text-xs text-gray-500 mb-1">Transfers (period)</p>
           <p className="text-xl font-bold text-blue-600">{transfers.length}</p>
           <p className="text-xs text-gray-400">
-            {filteredMovements.length} total movements
+            {countLabel(filteredMovements.length, "movement")} in total
           </p>
         </div>
       </div>
@@ -330,12 +347,11 @@ export default function ReportsContent() {
                 />
                 <p className="text-sm font-semibold text-gray-900">{w.name}</p>
               </div>
-              <p className="text-lg font-bold text-gray-900">
-                {w.units.toLocaleString()}{" "}
-                <span className="text-xs font-normal text-gray-400">units</span>
+              <p className="text-sm font-semibold text-gray-900 leading-snug">
+                {w.holding}
               </p>
-              <p className="text-xs text-gray-400">
-                {w.productCount} products
+              <p className="text-xs text-gray-400 mt-0.5">
+                {countLabel(w.productCount, "product")}
               </p>
             </div>
           ))
@@ -368,11 +384,11 @@ export default function ReportsContent() {
                         {p.name}
                       </p>
                       <p className="text-xs text-gray-400">
-                        {p.count} movement{p.count !== 1 ? "s" : ""}
+                        {countLabel(p.count, "movement")}
                       </p>
                     </div>
                     <p className="text-sm font-semibold text-gray-900">
-                      {p.qty.toLocaleString()} units
+                      {formatQty(p.qty, p.unit)}
                     </p>
                   </div>
                 ))}
@@ -410,7 +426,7 @@ export default function ReportsContent() {
                     <span
                       className={`text-xs font-medium px-2 py-1 rounded-lg flex-shrink-0 ${p.total <= 0 ? "text-red-600 bg-red-50" : "text-amber-600 bg-amber-50"}`}
                     >
-                      {p.total <= 0 ? "Out of stock" : `${p.total} left`}
+                      {p.total <= 0 ? "Out of stock" : `${formatQty(p.total, p.unit)} left`}
                     </span>
                   </div>
                 ))}
@@ -464,7 +480,7 @@ export default function ReportsContent() {
                       </div>
                       <div className="text-right flex-shrink-0 ml-3">
                         <p className="text-sm font-semibold text-gray-900">
-                          {m.quantity.toLocaleString()} units
+                          {formatQty(m.quantity, m.product?.unit)}
                         </p>
                         <p className="text-xs text-gray-400">
                           {timeAgo(m.created_at)}

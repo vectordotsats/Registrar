@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase-browser";
 import { useAuth } from "@/components/layout/AuthProvider";
-import { formatQty, timeAgo } from "@/lib/utils";
+import { countLabel, formatQty, timeAgo } from "@/lib/utils";
 import {
   Package,
   Warehouse,
@@ -101,9 +101,13 @@ export default function DashboardPage() {
     .sort((a, b) => b.total - a.total)
     .slice(0, 5);
 
-  const lowStockProducts = products
-    .map((p) => ({ ...p, total: totalByProduct[p.id] || 0 }))
-    .filter((p) => p.total <= p.low_stock_threshold && p.total > 0);
+  // Counts that match the "Running low" list below
+  const inStockCount = products.filter((p) => (totalByProduct[p.id] || 0) > 0).length;
+  const outOfStockCount = products.filter((p) => (totalByProduct[p.id] || 0) <= 0).length;
+  const lowStockCount = products.filter((p) => {
+    const t = totalByProduct[p.id] || 0;
+    return t > 0 && t <= p.low_stock_threshold;
+  }).length;
 
   // Everything at or below its threshold (combined across all warehouses),
   // most depleted first. Out-of-stock included.
@@ -139,41 +143,37 @@ export default function DashboardPage() {
         )}
       </div>
 
-      {/* Main stat cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-8">
-        <div className="bg-white rounded-2xl border border-gray-200 p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <div className="w-8 h-8 rounded-xl bg-[var(--color-primary-light)] flex items-center justify-center">
-              <Warehouse size={16} className="text-[var(--color-primary)]" />
-            </div>
-          </div>
-          <p className="text-xs text-gray-500 mb-1">Warehouses</p>
-          <p className="text-2xl font-bold text-gray-900">
-            {warehouses.length}
-          </p>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-gray-200 p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <div className="w-8 h-8 rounded-xl bg-green-50 flex items-center justify-center">
-              <Package size={16} className="text-green-600" />
-            </div>
-          </div>
-          <p className="text-xs text-gray-500 mb-1">Products in stock</p>
-          <p className="text-2xl font-bold text-gray-900">{products.length}</p>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-gray-200 p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <div className="w-8 h-8 rounded-xl bg-amber-50 flex items-center justify-center">
-              <AlertTriangle size={16} className="text-amber-600" />
-            </div>
-          </div>
-          <p className="text-xs text-gray-500 mb-1">Low stock</p>
-          <p className="text-2xl font-bold text-amber-600">
-            {lowStockProducts.length}
-          </p>
-        </div>
+      {/* Main stat cards — 2×2 on phones, one row on wider screens */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-8">
+        <StatTile
+          icon={<Warehouse size={16} className="text-[var(--color-primary)]" />}
+          iconBg="bg-[var(--color-primary-light)]"
+          label="Warehouses"
+          value={warehouses.length}
+        />
+        <StatTile
+          icon={<Package size={16} className="text-green-600" />}
+          iconBg="bg-green-50"
+          label="Products in stock"
+          value={inStockCount}
+          sub={`of ${countLabel(products.length, "product")}`}
+        />
+        <StatTile
+          icon={<AlertTriangle size={16} className="text-amber-600" />}
+          iconBg="bg-amber-50"
+          label="Low stock"
+          value={lowStockCount}
+          valueClass={lowStockCount ? "text-amber-600" : undefined}
+          href={lowStockCount ? "#running-low" : undefined}
+        />
+        <StatTile
+          icon={<PackageX size={16} className="text-red-500" />}
+          iconBg="bg-red-50"
+          label="Out of stock"
+          value={outOfStockCount}
+          valueClass={outOfStockCount ? "text-red-500" : undefined}
+          href={outOfStockCount ? "#running-low" : undefined}
+        />
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
@@ -274,7 +274,7 @@ export default function DashboardPage() {
 
         {/* Low / out of stock — combined across all warehouses */}
         {restockList.length > 0 && (
-          <div className="xl:col-span-2">
+          <div id="running-low" className="xl:col-span-2 scroll-mt-6">
             <h2 className="text-sm font-semibold text-gray-900 mb-3">
               Running low
             </h2>
@@ -331,5 +331,46 @@ export default function DashboardPage() {
         )}
       </div>
     </div>
+  );
+}
+
+function StatTile({
+  icon,
+  iconBg,
+  label,
+  value,
+  sub,
+  valueClass,
+  href,
+}: {
+  icon: React.ReactNode;
+  iconBg: string;
+  label: string;
+  value: number;
+  sub?: string;
+  valueClass?: string;
+  href?: string;
+}) {
+  const body = (
+    <>
+      <div
+        className={`w-8 h-8 rounded-xl ${iconBg} flex items-center justify-center mb-2`}
+      >
+        {icon}
+      </div>
+      <p className="text-xs text-gray-500 mb-1">{label}</p>
+      <p className={`text-2xl font-bold ${valueClass || "text-gray-900"}`}>
+        {value.toLocaleString()}
+      </p>
+      {sub && <p className="text-xs text-gray-400 mt-0.5">{sub}</p>}
+    </>
+  );
+  const cls = "bg-white rounded-2xl border border-gray-200 p-5 block";
+  return href ? (
+    <a href={href} className={`${cls} hover:border-gray-300 transition-colors`}>
+      {body}
+    </a>
+  ) : (
+    <div className={cls}>{body}</div>
   );
 }

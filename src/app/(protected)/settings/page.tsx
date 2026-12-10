@@ -11,7 +11,6 @@ import {
   User,
   Building2,
   Lock,
-  Users,
   UserPlus,
   ChevronRight,
   ArrowLeft,
@@ -29,12 +28,6 @@ import {
   Check,
 } from "lucide-react";
 
-interface StaffMember {
-  id: string;
-  name: string;
-  is_active: boolean;
-}
-
 interface UserAccount {
   id: string;
   name: string;
@@ -49,7 +42,6 @@ type Section =
   | "business"
   | "password"
   | "accounts"
-  | "staff"
   | "reports";
 
 export default function SettingsPage() {
@@ -66,7 +58,6 @@ function SettingsPageInner() {
   const [loading, setLoading] = useState(true);
 
   // Data
-  const [staff, setStaff] = useState<StaffMember[]>([]);
   const [accounts, setAccounts] = useState<UserAccount[]>([]);
   const [profileName, setProfileName] = useState("");
   const [profileEmail, setProfileEmail] = useState("");
@@ -97,14 +88,10 @@ function SettingsPageInner() {
   } | null>(null);
 
   const fetchData = async () => {
-    const [staffRes, accountsRes] = await Promise.all([
-      supabase.from("staff_members").select("*").order("name"),
-      supabase
-        .from("users")
-        .select("id, name, email, role, is_active")
-        .order("name"),
-    ]);
-    setStaff(staffRes.data || []);
+    const accountsRes = await supabase
+      .from("users")
+      .select("id, name, email, role, is_active")
+      .order("name");
     setAccounts((accountsRes.data as UserAccount[]) || []);
 
     const {
@@ -154,7 +141,6 @@ function SettingsPageInner() {
       "business",
       "password",
       "accounts",
-      "staff",
       "reports",
     ];
     const section = searchParams.get("section") as Section;
@@ -225,14 +211,6 @@ function SettingsPageInner() {
     setResetLoading(false);
   };
 
-  const toggleStaff = async (id: string, active: boolean) => {
-    await supabase
-      .from("staff_members")
-      .update({ is_active: !active })
-      .eq("id", id);
-    fetchData();
-  };
-
   const deleteAccount = async (account: UserAccount) => {
     if (account.role === "admin") return;
     setConfirmAction({
@@ -301,13 +279,6 @@ function SettingsPageInner() {
       label: "Login Accounts",
       desc: `${accounts.length} account${accounts.length !== 1 ? "s" : ""}`,
       icon: <Shield size={20} />,
-      show: isAdmin,
-    },
-    {
-      id: "staff" as Section,
-      label: "Sales Staff Names",
-      desc: `${staff.filter((s) => s.is_active).length} active`,
-      icon: <Users size={20} />,
       show: isAdmin,
     },
     {
@@ -808,63 +779,6 @@ function SettingsPageInner() {
             onClose={() => setConfirmAction(null)}
           />
         )}
-      </div>
-    );
-  }
-
-  // ---- SALES STAFF NAMES ----
-  if (activeSection === "staff") {
-    return (
-      <div className="max-w-xl">
-        <SectionHeader
-          title="Sales Staff Names"
-          desc='Names shown in the "Done by" dropdown — add or remove staff under Login Accounts'
-        />
-
-        <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
-          {staff.length === 0 ? (
-            <div className="flex flex-col items-center py-12">
-              <Users size={32} className="text-gray-300 mb-2" />
-              <p className="text-sm text-gray-400">No staff yet</p>
-              <p className="text-xs text-gray-400 mt-1">
-                Add staff under Login Accounts
-              </p>
-            </div>
-          ) : (
-            <div>
-              {staff.map((member) => (
-                <div
-                  key={member.id}
-                  className="flex items-center justify-between px-5 py-3.5 border-b border-gray-50 last:border-0 hover:bg-gray-50/50 transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-medium ${member.is_active ? "bg-gradient-to-br from-gray-700 to-gray-900 text-white" : "bg-gray-100 text-gray-400"}`}
-                    >
-                      {member.name.charAt(0).toUpperCase()}
-                    </div>
-                    <p
-                      className={`text-sm font-medium ${member.is_active ? "text-gray-900" : "text-gray-400 line-through"}`}
-                    >
-                      {member.name}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => toggleStaff(member.id, member.is_active)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${member.is_active ? "bg-green-50 text-green-600 hover:bg-green-100" : "bg-gray-50 text-gray-400 hover:bg-gray-100"}`}
-                  >
-                    {member.is_active ? "Active" : "Inactive"}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <p className="text-xs text-gray-400 mt-3 px-1">
-          {staff.filter((s) => s.is_active).length} active of {staff.length}{" "}
-          total
-        </p>
       </div>
     );
   }

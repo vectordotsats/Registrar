@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { createClient } from "@/lib/supabase-browser";
 import { useAuth } from "@/components/layout/AuthProvider";
-import { getBusinessId, formatQty } from "@/lib/utils";
+import { getBusinessId, formatQty, pluralise } from "@/lib/utils";
 import type { Product, Warehouse } from "@/types";
 import {
   X,
@@ -41,8 +41,9 @@ const OPS: { id: Op; label: string; icon: React.ReactNode }[] = [
   { id: "transfer", label: "Transfer", icon: <ArrowRightLeft size={16} /> },
 ];
 
+// "in bags", "in cartons" (label for the quantity box)
 const unitOf = (p?: Product | null) =>
-  p?.unit && p.unit.trim() ? p.unit.trim() : "units";
+  pluralise(p?.unit && p.unit.trim() ? p.unit.trim() : "unit", 2);
 
 export default function MovementModal({
   warehouses,

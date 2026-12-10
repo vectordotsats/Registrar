@@ -41,10 +41,60 @@ export function timeAgo(dateString: string): string {
   return formatDate(dateString);
 }
 
-// Format a quantity with its product unit (defaults to "units")
+// Units that stay the same in the plural ("5 kg", "3 pcs")
+const SAME_PLURAL = new Set([
+  "kg", "g", "mg", "l", "ml", "cl", "ltr", "lb", "lbs", "oz",
+  "m", "cm", "mm", "pcs", "dozen", "sheep", "fish",
+]);
+
+// Plural of a unit or noun for a quantity: bag -> bags, box -> boxes,
+// battery -> batteries, "crate of eggs" -> "crates of eggs", kg -> kg.
+export function pluralise(word: string, qty: number): string {
+  if (Math.abs(qty) === 1 || !word) return word;
+  const ofAt = word.toLowerCase().indexOf(" of ");
+  if (ofAt > 0) return pluralise(word.slice(0, ofAt), qty) + word.slice(ofAt);
+  const lower = word.toLowerCase();
+  if (SAME_PLURAL.has(lower) || !/[aeiouy]/.test(lower)) return word;
+  if (/ss$/.test(lower)) return word + "es"; // glass -> glasses
+  if (/s$/.test(lower)) return word; // already plural ("bags")
+  if (/(x|z|ch|sh)$/.test(lower)) return word + "es";
+  if (/[^aeiou]y$/.test(lower)) return word.slice(0, -1) + "ies";
+  return word + "s";
+}
+
+// "1 product", "3 products"
+export function countLabel(n: number, noun: string): string {
+  return `${n.toLocaleString()} ${pluralise(noun, n)}`;
+}
+
+const unitLabel = (unit?: string | null) =>
+  unit && unit.trim() ? unit.trim() : "unit";
+
+// Format a quantity with its product unit: "1 bag", "42 bags", "7 units"
 export function formatQty(qty: number, unit?: string | null): string {
-  const label = unit && unit.trim() ? unit.trim() : "units";
-  return `${qty.toLocaleString()} ${label}`;
+  return `${qty.toLocaleString()} ${pluralise(unitLabel(unit), qty)}`;
+}
+
+// Totals per unit instead of adding bags and cartons together:
+// "42 bags · 3 cartons" (biggest first; the rest summarised as "+2 more").
+export function summariseByUnit(
+  items: { qty: number; unit?: string | null }[],
+  max = 2,
+): string {
+  const totals = new Map<string, { label: string; qty: number }>();
+  for (const { qty, unit } of items) {
+    if (!qty) continue;
+    const label = unitLabel(unit);
+    const key = label.toLowerCase();
+    const t = totals.get(key) || { label, qty: 0 };
+    t.qty += qty;
+    totals.set(key, t);
+  }
+  const sorted = [...totals.values()].sort((a, b) => b.qty - a.qty);
+  if (sorted.length === 0) return "Nothing in stock";
+  const shown = sorted.slice(0, max).map((t) => formatQty(t.qty, t.label));
+  const rest = sorted.length - max;
+  return shown.join(" · ") + (rest > 0 ? ` · +${rest} more` : "");
 }
 
 // Like formatQty, but shows the pack size when set, e.g. "12 cartons × 40".
