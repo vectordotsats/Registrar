@@ -122,6 +122,7 @@ npm install
 | `06_product_pack_size.sql` | Pieces per unit |
 | `07_business_code.sql` | Business codes, plus usernames that are unique per business |
 | `08_business_isolation.sql` | Each business only sees its own warehouses, stock, movements and suppliers; sign-up codes are server-only; users can't change their own role or business |
+| `09_products_archive_and_moved_by.sql` | Safe product removal (archive products with history, delete unused ones) and "Done by" stamped from the signed-in user |
 
 > **Not in the repo yet:** the base tables these build on (`businesses`, `users`, `products`, `staff_members`), their RLS policies and the trigger that creates a `users` row for each new sign-up. They were set up directly in Supabase. A fresh project needs these first.
 
