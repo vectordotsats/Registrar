@@ -4,9 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase-browser";
 import { useAuth } from "@/components/layout/AuthProvider";
-import { countLabel, formatQty, timeAgo } from "@/lib/utils";
+import { countLabel, formatQty, summariseByUnit, timeAgo } from "@/lib/utils";
 import MovementModal from "../warehouses/MovementModal";
 import { useToast } from "@/components/ui/Toast";
+import HeroCarousel, { type HeroSlide } from "@/components/ui/HeroCarousel";
+import ScrollBox from "@/components/ui/ScrollBox";
 import type { Product, Warehouse as WarehouseRow } from "@/types";
 import {
   Package,
@@ -18,7 +20,6 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   ArrowRightLeft,
-  ChevronDown,
   Plus,
 } from "lucide-react";
 
@@ -59,6 +60,7 @@ export default function DashboardPage() {
     { warehouse_id: string; product_id: string; quantity: number }[]
   >([]);
   const [movements, setMovements] = useState<Movement[]>([]);
+  const [todayTypes, setTodayTypes] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const toast = useToast();
   // Quick action open on Home (stock in / out / transfer), optionally for one product
@@ -66,10 +68,11 @@ export default function DashboardPage() {
     op: "in" | "out" | "transfer";
     productId?: string;
   } | null>(null);
-  const [showAllLow, setShowAllLow] = useState(false);
 
   const load = useCallback(async () => {
-      const [productsRes, warehousesRes, stockRes, movementsRes] =
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+      const [productsRes, warehousesRes, stockRes, movementsRes, todayRes] =
         await Promise.all([
           supabase
             .from("products")
@@ -84,7 +87,11 @@ export default function DashboardPage() {
               "id, type, quantity, moved_by, created_at, product:products(name, unit), from_warehouse:warehouses!stock_movements_from_warehouse_id_fkey(name), to_warehouse:warehouses!stock_movements_to_warehouse_id_fkey(name)",
             )
             .order("created_at", { ascending: false })
-            .limit(6),
+            .limit(20),
+          supabase
+            .from("stock_movements")
+            .select("type")
+            .gte("created_at", startOfToday.toISOString()),
         ]);
       // Skip archived products (no stock, kept only for history)
       setProducts(
@@ -95,6 +102,7 @@ export default function DashboardPage() {
       setWarehouses(warehousesRes.data || []);
       setStockRows(stockRes.data || []);
       setMovements((movementsRes.data as unknown as Movement[]) || []);
+      setTodayTypes((todayRes.data || []).map((r: { type: string }) => r.type));
       setLoading(false);
   }, [supabase]);
 
@@ -122,8 +130,7 @@ export default function DashboardPage() {
   const topStocked = products
     .map((p) => ({ ...p, total: totalByProduct[p.id] || 0 }))
     .filter((p) => p.total > 0)
-    .sort((a, b) => b.total - a.total)
-    .slice(0, 5);
+    .sort((a, b) => b.total - a.total);
 
   // Counts that match the "Running low" list below
   const inStockCount = products.filter((p) => (totalByProduct[p.id] || 0) > 0).length;
@@ -139,6 +146,61 @@ export default function DashboardPage() {
     .map((p) => ({ ...p, total: totalByProduct[p.id] || 0 }))
     .filter((p) => p.total <= p.low_stock_threshold)
     .sort((a, b) => a.total - b.total);
+
+  const todayIn = todayTypes.filter((t) => t === "in").length;
+  const todayOut = todayTypes.filter((t) => t === "out").length;
+  const todayTransfers = todayTypes.filter((t) => t === "transfer").length;
+  const scrollToLow = () =>
+    document
+      .getElementById("running-low")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  const heroSlides: HeroSlide[] = [
+    {
+      key: "stock",
+      tone: "purple",
+      icon: <Package size={13} />,
+      label: "Products in stock",
+      value: inStockCount.toLocaleString(),
+      valueSuffix: `of ${countLabel(products.length, "product")}`,
+      sub:
+        lowStockCount || outOfStockCount
+          ? `${lowStockCount} running low · ${outOfStockCount} out of stock`
+          : "Everything is above its low-stock level",
+      actions: [
+        ...(lowStockCount || outOfStockCount
+          ? [{ label: "See what's low", onClick: scrollToLow, primary: true }]
+          : []),
+        { label: "Products", href: "/products" },
+      ],
+    },
+    {
+      key: "warehouses",
+      tone: "blue",
+      icon: <Warehouse size={13} />,
+      label: "Warehouses",
+      value: warehouses.length.toLocaleString(),
+      valueSuffix: warehouses.length === 1 ? "warehouse" : "warehouses",
+      sub: summariseByUnit(
+        products.map((p) => ({ qty: totalByProduct[p.id] || 0, unit: p.unit })),
+      ),
+      actions: [{ label: "View warehouses", href: "/warehouses", primary: true }],
+    },
+    {
+      key: "today",
+      tone: "green",
+      icon: <History size={13} />,
+      label: "Today",
+      value: todayTypes.length.toLocaleString(),
+      valueSuffix: todayTypes.length === 1 ? "movement" : "movements",
+      sub: todayTypes.length
+        ? `${todayIn} in · ${todayOut} out · ${countLabel(todayTransfers, "transfer")}`
+        : "Nothing recorded yet today",
+      actions: warehouses.length
+        ? [{ label: "Record stock", onClick: () => setMovement({ op: "in" }), primary: true }]
+        : [],
+    },
+  ];
 
   if (loading) {
     return (
@@ -166,6 +228,9 @@ export default function DashboardPage() {
           </Link>
         )}
       </div>
+
+      {/* Summary cards — swipe, or let them move on by themselves */}
+      <HeroCarousel slides={heroSlides} />
 
       {/* Quick actions — the most common jobs, one tap from Home */}
       {warehouses.length > 0 ? (
@@ -200,39 +265,6 @@ export default function DashboardPage() {
         </Link>
       )}
 
-      {/* Main stat cards — 2×2 on phones, one row on wider screens */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-8">
-        <StatTile
-          icon={<Warehouse size={16} className="text-[var(--color-primary)]" />}
-          iconBg="bg-[var(--color-primary-light)]"
-          label="Warehouses"
-          value={warehouses.length}
-        />
-        <StatTile
-          icon={<Package size={16} className="text-green-600" />}
-          iconBg="bg-green-50"
-          label="Products in stock"
-          value={inStockCount}
-          sub={`of ${countLabel(products.length, "product")}`}
-        />
-        <StatTile
-          icon={<AlertTriangle size={16} className="text-amber-600" />}
-          iconBg="bg-amber-50"
-          label="Low stock"
-          value={lowStockCount}
-          valueClass={lowStockCount ? "text-amber-600" : undefined}
-          href={lowStockCount ? "#running-low" : undefined}
-        />
-        <StatTile
-          icon={<PackageX size={16} className="text-red-500" />}
-          iconBg="bg-red-50"
-          label="Out of stock"
-          value={outOfStockCount}
-          valueClass={outOfStockCount ? "text-red-500" : undefined}
-          href={outOfStockCount ? "#running-low" : undefined}
-        />
-      </div>
-
       {/* Running low — first thing to act on; combined across all warehouses */}
       {restockList.length > 0 && (
         <div id="running-low" className="mb-8 scroll-mt-6">
@@ -242,8 +274,10 @@ export default function DashboardPage() {
               {countLabel(restockList.length, "product")}
             </span>
           </div>
-          <div className="bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100 overflow-hidden">
-            {(showAllLow ? restockList : restockList.slice(0, 5)).map((p) => {
+          <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+            <ScrollBox>
+            <div className="divide-y divide-gray-100">
+            {restockList.map((p) => {
               const out = p.total <= 0;
               return (
                 <div key={p.id} className="flex items-center gap-3 px-4 py-3">
@@ -281,19 +315,9 @@ export default function DashboardPage() {
                 </div>
               );
             })}
+            </div>
+            </ScrollBox>
           </div>
-          {restockList.length > 5 && (
-            <button
-              onClick={() => setShowAllLow((v) => !v)}
-              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-gray-500 hover:text-gray-700 cursor-pointer"
-            >
-              {showAllLow ? "Show less" : `Show all ${restockList.length}`}
-              <ChevronDown
-                size={14}
-                className={`transition-transform ${showAllLow ? "rotate-180" : ""}`}
-              />
-            </button>
-          )}
         </div>
       )}
 
@@ -301,7 +325,7 @@ export default function DashboardPage() {
         {/* Top 5 most stocked items */}
         <div>
           <h2 className="text-sm font-semibold text-gray-900 mb-3">
-            Most stocked items
+            Most stocked
           </h2>
           <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
             {topStocked.length === 0 ? (
@@ -309,7 +333,7 @@ export default function DashboardPage() {
                 No stock recorded yet
               </p>
             ) : (
-              <div>
+              <ScrollBox>
                 {topStocked.map((p, i) => (
                   <div
                     key={p.id}
@@ -329,7 +353,7 @@ export default function DashboardPage() {
                     </p>
                   </div>
                 ))}
-              </div>
+              </ScrollBox>
             )}
           </div>
         </div>
@@ -346,7 +370,7 @@ export default function DashboardPage() {
                 <p className="text-sm text-gray-400">No movements yet</p>
               </div>
             ) : (
-              <div>
+              <ScrollBox>
                 {movements.map((m) => {
                   const style =
                     MOVEMENT_STYLES[m.type] || MOVEMENT_STYLES.adjustment;
@@ -388,11 +412,10 @@ export default function DashboardPage() {
                     </div>
                   );
                 })}
-              </div>
+              </ScrollBox>
             )}
           </div>
         </div>
-
       </div>
 
       {movement && (
@@ -412,47 +435,6 @@ export default function DashboardPage() {
         />
       )}
     </div>
-  );
-}
-
-function StatTile({
-  icon,
-  iconBg,
-  label,
-  value,
-  sub,
-  valueClass,
-  href,
-}: {
-  icon: React.ReactNode;
-  iconBg: string;
-  label: string;
-  value: number;
-  sub?: string;
-  valueClass?: string;
-  href?: string;
-}) {
-  const body = (
-    <>
-      <div
-        className={`w-8 h-8 rounded-xl ${iconBg} flex items-center justify-center mb-2`}
-      >
-        {icon}
-      </div>
-      <p className="text-xs text-gray-500 mb-1">{label}</p>
-      <p className={`text-2xl font-bold ${valueClass || "text-gray-900"}`}>
-        {value.toLocaleString()}
-      </p>
-      {sub && <p className="text-xs text-gray-400 mt-0.5">{sub}</p>}
-    </>
-  );
-  const cls = "bg-white rounded-2xl border border-gray-200 p-5 block";
-  return href ? (
-    <a href={href} className={`${cls} hover:border-gray-300 transition-colors`}>
-      {body}
-    </a>
-  ) : (
-    <div className={cls}>{body}</div>
   );
 }
 

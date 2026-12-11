@@ -227,3 +227,16 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .toast, .toast-leave { animation: none; }
 }
+
+/* Carousel track: swipeable, no visible scrollbar */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Fixed-height lists (components/ui/ScrollBox.tsx) */
+.thin-scroll { scrollbar-width: thin; scrollbar-color: rgba(120, 120, 140, 0.35) transparent; }
+.thin-scroll::-webkit-scrollbar { width: 4px; }
+.thin-scroll::-webkit-scrollbar-thumb { background: rgba(120, 120, 140, 0.35); border-radius: 4px; }
+.scroll-fade {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent);
+}

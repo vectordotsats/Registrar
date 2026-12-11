@@ -13,7 +13,7 @@
   - A "No price" tag on products without one
   - A filter to show only those
   - Tap a price on the Products list to change it right there
-- **Stock value on Home (admins only)**:
+- **Stock value on Home (admins only)** — a new card in the Home carousel (`hideable: true` gives it the eye toggle):
   - "Stock value" = quantity × cost price; "Sells for" = quantity × selling price
   - Compact numbers (₦1.2M), full value on tap, never a large figure
   - Eye toggle to hide the values (remembered on the device)
@@ -43,3 +43,4 @@
 - Quick actions on Home (Stock in / Stock out / Transfer), Running low at the top with one-tap Restock
 - Phone back button from a warehouse's detail; refresh keeps your place
 - Confirmation messages after actions
+- Home summary carousel (moves on by itself, swipeable) and fixed-height lists that scroll inside themselves
