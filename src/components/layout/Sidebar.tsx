@@ -47,7 +47,7 @@ export default function Sidebar({
   const supabase = createClient();
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" }); // this device only
     window.location.href = "/login";
   };
 

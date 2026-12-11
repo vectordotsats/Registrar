@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { SIGNED_OUT_ELSEWHERE, sessionIdFromToken } from "@/lib/session";
 
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -32,6 +33,36 @@ export async function middleware(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
+
+  // One device at a time: if this account has since signed in on another
+  // device, this session is stale — clear it and send to login with a reason.
+  // (No check on /api so a fresh sign-in can claim its session.)
+  const path = request.nextUrl.pathname;
+  if (user && !path.startsWith("/api")) {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const sid = sessionIdFromToken(session?.access_token);
+    const { data: row } = await supabase
+      .from("users")
+      .select("active_session_id")
+      .eq("id", user.id)
+      .limit(1);
+    const active = row?.[0]?.active_session_id as string | null | undefined;
+    if (sid && active && active !== sid) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/login";
+      url.search = `?signedout=${SIGNED_OUT_ELSEWHERE}`;
+      const res = path.startsWith("/login")
+        ? NextResponse.next({ request })
+        : NextResponse.redirect(url);
+      request.cookies
+        .getAll()
+        .filter((c) => c.name.startsWith("sb-"))
+        .forEach((c) => res.cookies.delete(c.name));
+      return res;
+    }
+  }
 
   // If user is not logged in and trying to access protected routes
   if (

@@ -6,6 +6,10 @@ import { createClient } from "@/lib/supabase-browser";
 import { getBusinessId } from "@/lib/utils";
 import ReportsContent from "@/components/ui/ReportsContent";
 import BusinessDetails from "@/components/ui/BusinessDetails";
+import PhoneInput from "@/components/ui/PhoneInput";
+import ThemeToggle from "@/components/ui/ThemeToggle";
+import { useToast } from "@/components/ui/Toast";
+import { normaliseNgPhone, phoneDigits } from "@/lib/phone";
 import ConfirmModal from "@/components/ui/ConfirmModal";
 import {
   User,
@@ -53,6 +57,7 @@ export default function SettingsPage() {
 }
 
 function SettingsPageInner() {
+  const toast = useToast();
   const supabase = createClient();
   const [activeSection, setActiveSection] = useState<Section>(null);
   const [loading, setLoading] = useState(true);
@@ -61,6 +66,8 @@ function SettingsPageInner() {
   const [accounts, setAccounts] = useState<UserAccount[]>([]);
   const [profileName, setProfileName] = useState("");
   const [profileEmail, setProfileEmail] = useState("");
+  const [profilePhone, setProfilePhone] = useState(""); // digits after +234
+  const [profileUsername, setProfileUsername] = useState("");
   const [businessNameEdit, setBusinessNameEdit] = useState("");
   const [businessCode, setBusinessCode] = useState("");
   const [codeCopied, setCodeCopied] = useState(false);
@@ -79,8 +86,6 @@ function SettingsPageInner() {
     type: "success" | "error";
     text: string;
   } | null>(null);
-  const [darkMode, setDarkMode] = useState(false);
-  const [form, setForm] = useState({ name: "", username: "", password: "" });
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
     message: string;
@@ -100,12 +105,14 @@ function SettingsPageInner() {
     if (user) {
       const { data: me } = await supabase
         .from("users")
-        .select("name, email, role, business_id")
+        .select("name, email, role, business_id, phone, username")
         .eq("id", user.id)
         .single();
       if (me) {
         setProfileName(me.name);
         setProfileEmail(me.email);
+        setProfilePhone(me.phone ? phoneDigits(me.phone) : "");
+        setProfileUsername(me.username || "");
         setUserRole(me.role);
         if (me.business_id) {
           const { data: biz } = await supabase
@@ -150,19 +157,37 @@ function SettingsPageInner() {
   useEffect(() => {
     fetchData();
 
-    setDarkMode(document.documentElement.classList.contains("dark"));
   }, []);
 
+  const [profileError, setProfileError] = useState("");
   const saveProfile = async () => {
-    setSaving(true);
+    setProfileError("");
     setMsg("");
+    if (!profileName.trim()) {
+      setProfileError("Name is required");
+      return;
+    }
+    if (profilePhone && !normaliseNgPhone(profilePhone)) {
+      setProfileError("Enter a valid Nigerian phone number, or leave it empty");
+      return;
+    }
+    setSaving(true);
     const res = await fetch("/api/staff/profile", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "update_profile", name: profileName }),
+      body: JSON.stringify({
+        action: "update_profile",
+        name: profileName,
+        phone: profilePhone,
+      }),
     });
-    setMsg(res.ok ? "Name updated successfully" : "Failed to update");
+    const data = await res.json().catch(() => ({}));
     setSaving(false);
+    if (!res.ok) {
+      setProfileError(data.error || "Failed to update");
+      return;
+    }
+    toast("Profile saved");
   };
 
   const changePassword = async () => {
@@ -237,7 +262,7 @@ function SettingsPageInner() {
   };
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" }); // this device only
     window.location.href = "/login";
   };
 
@@ -386,38 +411,19 @@ function SettingsPageInner() {
           ))}
         </div>
 
-        {/* Dark mode toggle */}
+        {/* Light / dark */}
         <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden max-w-xl mt-4">
           <div className="flex items-center justify-between px-5 py-4">
             <div className="flex items-center gap-4">
               <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center text-gray-600 flex-shrink-0">
                 <Moon size={20} />
               </div>
-              <p className="text-sm font-medium text-gray-900">Dark mode</p>
+              <div>
+                <p className="text-sm font-medium text-gray-900">Appearance</p>
+                <p className="text-xs text-gray-500">Light or dark</p>
+              </div>
             </div>
-            <button
-              onClick={() => {
-                const isDark = !darkMode;
-                setDarkMode(isDark);
-                document.documentElement.classList.toggle("dark", isDark);
-                localStorage.setItem("registrar_dark_mode", isDark.toString());
-              }}
-              className={`w-12 h-7 rounded-full transition-colors cursor-pointer ${
-                typeof window !== "undefined" &&
-                document.documentElement.classList.contains("dark")
-                  ? "bg-[var(--color-primary)]"
-                  : "bg-gray-300"
-              }`}
-            >
-              <div
-                className={`w-5 h-5 rounded-full bg-white shadow-sm transform transition-transform ${
-                  typeof window !== "undefined" &&
-                  document.documentElement.classList.contains("dark")
-                    ? "translate-x-6"
-                    : "translate-x-1"
-                }`}
-              />
-            </button>
+            <ThemeToggle />
           </div>
         </div>
 
@@ -455,56 +461,60 @@ function SettingsPageInner() {
         <SectionHeader title="My Profile" desc="Update your personal details" />
         <div className="bg-white rounded-2xl border border-gray-200 p-6 space-y-5">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Username
+            <label
+              htmlFor="profile-name"
+              className="block text-sm font-medium text-gray-700 mb-2"
+            >
+              Name
             </label>
             <input
+              id="profile-name"
               type="text"
-              value={form.username}
-              onChange={(e) =>
-                setForm((p) => ({
-                  ...p,
-                  username: e.target.value.toLowerCase().replace(/\s/g, ""),
-                }))
-              }
-              placeholder="e.g. emeka"
-              required
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
+              value={profileName}
+              onChange={(e) => setProfileName(e.target.value)}
+              placeholder="Your name"
+              className="w-full px-4 py-3 rounded-xl border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
             />
             <p className="text-xs text-gray-400 mt-1">
-              Staff will use this to log in (no spaces)
+              Shown on stock movements you record
             </p>
           </div>
 
-          {profileEmail.includes("@registrar.internal") ? (
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Username
-              </label>
-              <input
-                type="text"
-                value={`@${profileEmail.split(".")[0]}`}
-                disabled
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm text-gray-400 bg-gray-50 cursor-not-allowed"
-              />
-            </div>
-          ) : (
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Email
-              </label>
-              <input
-                type="email"
-                value={profileEmail}
-                disabled
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm text-gray-400 bg-gray-50 cursor-not-allowed"
-              />
-              <p className="text-xs text-gray-400 mt-1">
-                Email changes coming soon
+          <div>
+            <label
+              htmlFor="profile-phone"
+              className="block text-sm font-medium text-gray-700 mb-2"
+            >
+              Phone number <span className="text-gray-400">(optional)</span>
+            </label>
+            <PhoneInput
+              id="profile-phone"
+              value={profilePhone}
+              onChange={setProfilePhone}
+            />
+            <p className="text-xs text-gray-400 mt-1">
+              Sign in with your phone number and password
+            </p>
+          </div>
+
+          {/* How this account signs in (read-only) */}
+          <div className="rounded-xl bg-gray-50 px-4 py-3 text-sm">
+            <p className="text-xs text-gray-500 mb-1">You sign in with</p>
+            {profileEmail.includes("@registrar.internal") ? (
+              <p className="text-gray-700">
+                Business code{" "}
+                <span className="font-mono font-medium">{businessCode || "—"}</span>{" "}
+                · Username{" "}
+                <span className="font-medium">@{profileUsername || "—"}</span>
               </p>
-            </div>
+            ) : (
+              <p className="text-gray-700 break-all">{profileEmail}</p>
+            )}
+          </div>
+
+          {profileError && (
+            <p className="text-sm text-red-500">{profileError}</p>
           )}
-          {msg && <p className="text-sm text-green-600">{msg}</p>}
           <button
             onClick={saveProfile}
             disabled={saving}

@@ -6,6 +6,7 @@ import {
   BUSINESS_CODE_MIN,
   normaliseBusinessCode,
 } from "@/lib/businessCode";
+import { normaliseNgPhone } from "@/lib/phone";
 
 // PUT — update user profile or reset password
 export async function PUT(request: Request) {
@@ -24,24 +25,54 @@ export async function PUT(request: Request) {
   const body = await request.json();
   const { action } = body;
 
-  // Action: update own profile (name)
+  // Action: update own profile (name, and phone when sent)
   if (action === "update_profile") {
     const { name } = body;
     if (!name?.trim()) {
       return NextResponse.json({ error: "Name is required" }, { status: 400 });
     }
 
-    await supabase
-      .from("users")
-      .update({ name: name.trim() })
-      .eq("id", user.id);
-
-    // Also update auth metadata
     const adminClient = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.SUPABASE_SERVICE_ROLE_KEY!,
       { auth: { autoRefreshToken: false, persistSession: false } }
     );
+
+    // Phone: "" clears it; otherwise a valid Nigerian number not used by
+    // another account. Saved by the server (browsers can't change it — 10).
+    const update: { name: string; phone?: string | null } = { name: name.trim() };
+    if (typeof body.phone === "string") {
+      if (!body.phone.trim()) {
+        update.phone = null;
+      } else {
+        const phone = normaliseNgPhone(body.phone);
+        if (!phone) {
+          return NextResponse.json(
+            { error: "Enter a valid Nigerian phone number" },
+            { status: 400 },
+          );
+        }
+        update.phone = phone;
+      }
+    }
+
+    const { error: updateError } = await adminClient
+      .from("users")
+      .update(update)
+      .eq("id", user.id);
+    if (updateError) {
+      const taken = updateError.code === "23505";
+      return NextResponse.json(
+        {
+          error: taken
+            ? "This phone number is already used by another account"
+            : updateError.message,
+        },
+        { status: taken ? 409 : 400 },
+      );
+    }
+
+    // Also update auth metadata
     await adminClient.auth.admin.updateUserById(user.id, {
       user_metadata: { name: name.trim() },
     });

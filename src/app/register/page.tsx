@@ -12,6 +12,9 @@ import {
   ArrowLeft,
   Mail,
 } from "lucide-react";
+import { normaliseNgPhone } from "@/lib/phone";
+import PhoneInput from "@/components/ui/PhoneInput";
+import ThemeToggle from "@/components/ui/ThemeToggle";
 
 type Step = "choose" | "register" | "otp";
 
@@ -26,6 +29,7 @@ export default function RegisterPage() {
   const [form, setForm] = useState({
     name: "",
     email: "",
+    phone: "", // 10 digits after +234
     password: "",
     businessName: "",
   });
@@ -52,8 +56,25 @@ export default function RegisterPage() {
       setError("Password must be at least 6 characters");
       return;
     }
+    const phone = normaliseNgPhone(form.phone);
+    if (!phone) {
+      setError("Enter a valid Nigerian phone number");
+      return;
+    }
     setLoading(true);
     setError("");
+
+    // Phone numbers belong to one account — check before sending the code
+    const phoneRes = await fetch(`/api/auth/phone?phone=${encodeURIComponent(phone)}`);
+    const phoneData = await phoneRes.json().catch(() => ({}));
+    if (!phoneRes.ok || !phoneData.available) {
+      setError(
+        phoneData.error ||
+          "This phone number is already used by another account",
+      );
+      setLoading(false);
+      return;
+    }
 
     const res = await fetch("/api/otp", {
       method: "POST",
@@ -119,6 +140,7 @@ export default function RegisterPage() {
       body: JSON.stringify({
         name: form.name.trim(),
         email: form.email.trim().toLowerCase(),
+        phone: form.phone,
         password: form.password,
         businessName: form.businessName.trim(),
       }),
@@ -139,6 +161,8 @@ export default function RegisterPage() {
       setLoading(false);
       return;
     }
+    // Make this the only signed-in device
+    await fetch("/api/auth/session", { method: "POST" }).catch(() => {});
     router.push("/welcome");
     router.refresh();
   };
@@ -169,6 +193,9 @@ export default function RegisterPage() {
 
       <div className="w-full lg:w-1/2 flex flex-col items-center justify-center bg-gray-50 px-6 py-8">
         <div className="w-full max-w-sm">
+          <div className="flex justify-end mb-4">
+            <ThemeToggle />
+          </div>
           {step === "choose" && (
             <div>
               <div className="text-center mb-8">
@@ -293,6 +320,23 @@ export default function RegisterPage() {
                       required
                       className="w-full px-4 py-3 rounded-xl border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
                     />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="register-phone"
+                      className="block text-sm font-medium text-gray-700 mb-2"
+                    >
+                      Phone number
+                    </label>
+                    <PhoneInput
+                      id="register-phone"
+                      value={form.phone}
+                      onChange={(v) => updateField("phone", v)}
+                      required
+                    />
+                    <p className="text-xs text-gray-400 mt-1">
+                      You can sign in with this or your email
+                    </p>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-2">

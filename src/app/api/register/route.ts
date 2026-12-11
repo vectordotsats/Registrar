@@ -1,11 +1,23 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import { normaliseNgPhone } from "@/lib/phone";
 
 export async function POST(request: Request) {
-  const { name, email, password, businessName } = await request.json();
+  const { name, email, password, businessName, phone: rawPhone } =
+    await request.json();
 
   if (!name || !email || !password || !businessName) {
     return NextResponse.json({ error: "All fields are required" }, { status: 400 });
+  }
+
+  // Phone is optional here (older app versions don't send it), but must be
+  // a valid Nigerian number when given
+  const phone = rawPhone ? normaliseNgPhone(String(rawPhone)) : null;
+  if (rawPhone && !phone) {
+    return NextResponse.json(
+      { error: "Enter a valid Nigerian phone number" },
+      { status: 400 },
+    );
   }
 
   if (password.length < 6) {
@@ -72,6 +84,21 @@ export async function POST(request: Request) {
       username: name.trim().toLowerCase(),
     })
     .eq("id", newUser.user.id);
+
+  // 5. Phone (unique; checked before the email code, so a clash here means
+  //    someone took it in the last few minutes — the account still works)
+  if (phone) {
+    const { error: phoneError } = await adminClient
+      .from("users")
+      .update({ phone })
+      .eq("id", newUser.user.id);
+    if (phoneError) {
+      return NextResponse.json({
+        success: true,
+        warning: "Your phone number couldn't be saved — add it in My Profile.",
+      });
+    }
+  }
 
   return NextResponse.json({ success: true });
 }

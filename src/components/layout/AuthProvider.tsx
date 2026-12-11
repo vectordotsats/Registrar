@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState } from "react";
+import { SIGNED_OUT_ELSEWHERE, sessionIdFromToken } from "@/lib/session";
 import { createClient } from "@/lib/supabase-browser";
 import type { UserRole } from "@/types";
 
@@ -67,13 +68,33 @@ export default function AuthProvider({
         loading: false,
       });
 
+      // One device at a time: if this account signed in somewhere else,
+      // sign this device out (checked every 30s while open and on return).
+      const mySid = sessionIdFromToken(session?.access_token);
+      const checkStillActive = async () => {
+        if (!mySid || document.hidden) return;
+        const { data: row } = await supabase
+          .from("users")
+          .select("active_session_id")
+          .eq("id", user.id)
+          .limit(1);
+        const active = row?.[0]?.active_session_id as string | null | undefined;
+        if (active && active !== mySid) {
+          await supabase.auth.signOut({ scope: "local" });
+          window.location.href = `/login?signedout=${SIGNED_OUT_ELSEWHERE}`;
+        }
+      };
+      setInterval(checkStillActive, 30_000);
+      document.addEventListener("visibilitychange", checkStillActive);
+      window.addEventListener("focus", checkStillActive);
+
       // Auto-logout after 12 hours of inactivity
       let inactivityTimer: NodeJS.Timeout;
       const TIMEOUT = 12 * 60 * 60 * 1000; // 12 hours
       const resetTimer = () => {
         clearTimeout(inactivityTimer);
         inactivityTimer = setTimeout(async () => {
-          await supabase.auth.signOut();
+          await supabase.auth.signOut({ scope: "local" });
           window.location.href = "/login";
         }, TIMEOUT);
       };

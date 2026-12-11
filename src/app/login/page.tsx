@@ -5,6 +5,10 @@ import { createClient } from "@/lib/supabase-browser";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { normaliseBusinessCode } from "@/lib/businessCode";
+import { normaliseNgPhone } from "@/lib/phone";
+import { SIGNED_OUT_ELSEWHERE } from "@/lib/session";
+import PhoneInput from "@/components/ui/PhoneInput";
+import ThemeToggle from "@/components/ui/ThemeToggle";
 
 const CODES_KEY = "registrar.businessCodes";
 
@@ -20,6 +24,17 @@ const readSavedCodes = () => {
 };
 const readLinkCode = () =>
   new URLSearchParams(window.location.search).get("code") || "";
+const readSignedOut = () =>
+  new URLSearchParams(window.location.search).get("signedout") || "";
+// Phone or email on the Phone / Email tab — last choice remembered
+const WITH_KEY = "registrar.loginWith";
+const readLoginWith = () => {
+  try {
+    return localStorage.getItem(WITH_KEY) || "phone";
+  } catch {
+    return "phone";
+  }
+};
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -31,6 +46,18 @@ export default function LoginPage() {
   const supabase = createClient();
   const [loginMode, setLoginMode] = useState<"email" | "username">("username");
   const [username, setUsername] = useState("");
+  const [phone, setPhone] = useState("");
+  const savedWith = useSyncExternalStore(noSubscribe, readLoginWith, () => "phone");
+  const [pickedWith, setPickedWith] = useState<"phone" | "email" | null>(null);
+  const loginWith = pickedWith ?? (savedWith === "email" ? "email" : "phone");
+  const switchWith = (w: "phone" | "email") => {
+    setPickedWith(w);
+    setError("");
+    try {
+      localStorage.setItem(WITH_KEY, w);
+    } catch {}
+  };
+  const signedOut = useSyncExternalStore(noSubscribe, readSignedOut, () => "");
   // Business codes used on this device (most recent first). The last one is
   // filled in for the user; the rest show as suggestions on the field.
   // A shared link like /login?code=mamaputfoods fills it in too.
@@ -59,6 +86,30 @@ export default function LoginPage() {
     e.preventDefault();
     setLoading(true);
     setError("");
+
+    // Phone + password: the server signs in (the account's email never
+    // reaches the browser) and makes this the only signed-in device
+    if (loginMode === "email" && loginWith === "phone") {
+      if (!normaliseNgPhone(phone)) {
+        setError("Enter a valid Nigerian phone number");
+        setLoading(false);
+        return;
+      }
+      const res = await fetch("/api/auth/phone", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, password }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || "Wrong phone number or password");
+        setLoading(false);
+        return;
+      }
+      router.push("/dashboard");
+      router.refresh();
+      return;
+    }
 
     let loginEmail = email;
 
@@ -98,6 +149,9 @@ export default function LoginPage() {
 
     if (loginMode === "username") rememberCode(normaliseCode(businessCode));
 
+    // Make this the only signed-in device (others sign out)
+    await fetch("/api/auth/session", { method: "POST" }).catch(() => {});
+
     router.push("/dashboard");
     router.refresh();
   };
@@ -133,6 +187,15 @@ export default function LoginPage() {
       <div className="w-full lg:w-1/2 flex flex-col items-center justify-center bg-gray-50 px-6 py-8">
 
         <div className="w-full max-w-sm">
+          <div className="flex justify-end mb-4">
+            <ThemeToggle />
+          </div>
+          {signedOut === SIGNED_OUT_ELSEWHERE && (
+            <div className="mb-4 px-4 py-3 rounded-xl bg-amber-50 border border-amber-100 text-sm text-amber-700 dark:text-amber-300">
+              You were signed out because your account was signed in on
+              another device.
+            </div>
+          )}
           <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8">
             <h2 className="text-xl font-semibold text-gray-900 mb-1">
               Welcome back
@@ -155,26 +218,57 @@ export default function LoginPage() {
                 onClick={() => setLoginMode("email")}
                 className={`flex-1 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${loginMode === "email" ? "bg-white text-gray-900 shadow-sm" : "text-gray-500"}`}
               >
-                Email
+                Phone / Email
               </button>
             </div>
 
             <form onSubmit={handleLogin} className="space-y-5">
               {/* Email */}
               {loginMode === "email" ? (
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Email address
-                  </label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    required
-                    className="w-full px-4 py-3 rounded-xl border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
-                  />
-                </div>
+                loginWith === "phone" ? (
+                  <div>
+                    <label
+                      htmlFor="login-phone"
+                      className="block text-sm font-medium text-gray-700 mb-2"
+                    >
+                      Phone number
+                    </label>
+                    <PhoneInput
+                      id="login-phone"
+                      value={phone}
+                      onChange={setPhone}
+                      required
+                      action={
+                        <SwitchPill onClick={() => switchWith("email")}>
+                          Use Email
+                        </SwitchPill>
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label
+                      htmlFor="login-email"
+                      className="block text-sm font-medium text-gray-700 mb-2"
+                    >
+                      Email address
+                    </label>
+                    <div className="flex items-center gap-2 w-full pr-3 rounded-xl border border-gray-300 focus-within:ring-2 focus-within:ring-[var(--color-primary)] focus-within:border-transparent">
+                      <input
+                        id="login-email"
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="you@example.com"
+                        required
+                        className="flex-1 min-w-0 pl-4 py-3 bg-transparent text-sm text-gray-900 placeholder-gray-400 focus:outline-none"
+                      />
+                      <SwitchPill onClick={() => switchWith("phone")}>
+                        Use Phone
+                      </SwitchPill>
+                    </div>
+                  </div>
+                )
               ) : (
                 <>
                 <div>
@@ -287,5 +381,24 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+// Small pill inside a field to switch between phone and email
+function SwitchPill({
+  onClick,
+  children,
+}: {
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="shrink-0 px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--color-primary-light)] text-[var(--color-primary)] hover:opacity-90 cursor-pointer"
+    >
+      {children}
+    </button>
   );
 }
