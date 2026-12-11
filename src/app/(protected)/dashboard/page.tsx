@@ -4,7 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase-browser";
 import { useAuth } from "@/components/layout/AuthProvider";
-import { countLabel, formatQty, summariseByUnit, timeAgo } from "@/lib/utils";
+import {
+  countLabel,
+  formatNaira,
+  formatQty,
+  summariseByUnit,
+  timeAgo,
+} from "@/lib/utils";
 import MovementModal from "../warehouses/MovementModal";
 import { useToast } from "@/components/ui/Toast";
 import HeroCarousel, { type HeroSlide } from "@/components/ui/HeroCarousel";
@@ -20,6 +26,7 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   ArrowRightLeft,
+  Banknote,
   Plus,
 } from "lucide-react";
 
@@ -34,7 +41,7 @@ interface ProductRow {
   id: string;
   name: string;
   category: string;
-  selling_price: number;
+  selling_price: number | null;
   low_stock_threshold: number;
   unit?: string;
 }
@@ -155,7 +162,36 @@ export default function DashboardPage() {
       .getElementById("running-low")
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
 
+  // Stock value at selling price (admins only): products in stock × price.
+  const inStock = products.filter((p) => (totalByProduct[p.id] || 0) > 0);
+  const stockValue = inStock.reduce(
+    (sum, p) => sum + (totalByProduct[p.id] || 0) * (p.selling_price || 0),
+    0,
+  );
+  const unpricedInStock = inStock.filter((p) => !((p.selling_price ?? 0) > 0)).length;
+
   const heroSlides: HeroSlide[] = [
+    ...(isAdmin
+      ? [
+          {
+            key: "value",
+            tone: "green" as const,
+            icon: <Banknote size={13} />,
+            label: "Stock value",
+            value: formatNaira(stockValue),
+            smallValue: true,
+            hideable: true,
+            sub: unpricedInStock
+              ? `${countLabel(unpricedInStock, "product")} in stock ${unpricedInStock === 1 ? "has" : "have"} no price yet`
+              : inStock.length
+                ? "At selling price, everything in stock"
+                : "Nothing in stock yet",
+            actions: unpricedInStock
+              ? [{ label: "Add missing prices", href: "/products?filter=noprice", primary: true }]
+              : [{ label: "Products", href: "/products" }],
+          },
+        ]
+      : []),
     {
       key: "stock",
       tone: "purple",
@@ -188,7 +224,7 @@ export default function DashboardPage() {
     },
     {
       key: "today",
-      tone: "green",
+      tone: "teal",
       icon: <History size={13} />,
       label: "Today",
       value: todayTypes.length.toLocaleString(),

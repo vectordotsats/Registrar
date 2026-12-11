@@ -22,7 +22,8 @@ export interface HeroSlide {
   value: React.ReactNode;
   valueSuffix?: React.ReactNode;
   sub?: React.ReactNode;
-  tone: "purple" | "blue" | "green" | "amber";
+  tone: "purple" | "blue" | "green" | "teal" | "amber";
+  smallValue?: boolean; // for long money values
   icon?: React.ReactNode;
   actions?: HeroAction[];
   hideable?: boolean;
@@ -32,6 +33,7 @@ const TONES: Record<HeroSlide["tone"], string> = {
   purple: "from-[#6C5CE7] to-[#5A4BD1]",
   blue: "from-[#2F6BFF] to-[#1F4FD6]",
   green: "from-[#0E9F6E] to-[#057A55]",
+  teal: "from-[#0891B2] to-[#0E7490]",
   amber: "from-[#F59E0B] to-[#D97706]",
 };
 
@@ -135,7 +137,9 @@ export default function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
             </div>
 
             <div className="relative mt-3 flex items-baseline gap-2 flex-wrap">
-              <span className="text-3xl font-bold tracking-tight">
+              <span
+                className={`${s.smallValue ? "text-2xl" : "text-3xl"} font-bold tracking-tight break-all`}
+              >
                 {s.hideable && hidden ? "••••••" : s.value}
               </span>
               {s.valueSuffix && (

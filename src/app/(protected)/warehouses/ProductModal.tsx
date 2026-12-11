@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { createClient } from "@/lib/supabase-browser";
-import { getBusinessId, formatQtyPieces } from "@/lib/utils";
+import { getBusinessId, formatNaira, formatQtyPieces } from "@/lib/utils";
+import PriceInput from "@/components/ui/PriceInput";
 import type { Product } from "@/types";
 import { X, Loader2, Trash2, Archive } from "lucide-react";
 import { useAuth } from "@/components/layout/AuthProvider";
@@ -92,6 +93,8 @@ export default function ProductModal({ product, onClose, onSuccess }: Props) {
     unit: product?.unit || "",
     pack_size: product?.pack_size ? String(product.pack_size) : "",
     low_stock_threshold: product ? String(product.low_stock_threshold) : "10",
+    // Selling price per unit, whole naira; "" = no price yet
+    selling_price: product?.selling_price ? String(Math.round(product.selling_price)) : "",
   });
 
   const isEdit = !!product;
@@ -119,6 +122,7 @@ export default function ProductModal({ product, onClose, onSuccess }: Props) {
       unit: form.unit.trim(),
       pack_size: parseInt(form.pack_size) || 0,
       low_stock_threshold: parseInt(form.low_stock_threshold) || 10,
+      selling_price: parseInt(form.selling_price) || 0,
     };
 
     let dbError;
@@ -219,6 +223,25 @@ export default function ProductModal({ product, onClose, onSuccess }: Props) {
               If a {form.unit.trim() || "unit"}{" "}holds a fixed number of pieces
               (e.g. a carton of 40), enter it and we&apos;ll show the piece total
               too.
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Selling price per {form.unit.trim() || "unit"}{" "}
+              <span className="text-gray-400">(optional)</span>
+            </label>
+            <PriceInput
+              value={form.selling_price}
+              onChange={(v) => updateField("selling_price", v)}
+              placeholder="e.g. 85,000"
+            />
+            <p className="text-xs text-gray-400 mt-1">
+              {parseInt(form.selling_price) > 0 && parseInt(form.pack_size) > 0
+                ? `About ${formatNaira(
+                    parseInt(form.selling_price) / parseInt(form.pack_size),
+                  )} per piece.`
+                : "Used to work out what your stock is worth. You can add it later."}
             </p>
           </div>
 

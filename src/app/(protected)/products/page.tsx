@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
-import { formatQtyPieces, getStockStatus } from "@/lib/utils";
+import { formatNaira, formatQtyPieces, getStockStatus } from "@/lib/utils";
 import type { Product } from "@/types";
 import {
   Plus,
@@ -19,11 +20,22 @@ import { useAuth } from "@/components/layout/AuthProvider";
 import { useNavHome } from "@/lib/navHome";
 import { useToast } from "@/components/ui/Toast";
 import ProductModal from "../warehouses/ProductModal";
+import QuickPriceModal from "./QuickPriceModal";
 import ProductLocationsModal, {
   type ProductLocation,
 } from "./ProductLocationsModal";
 
+// useSearchParams (the "No price" filter lives in the URL) needs a Suspense
+// boundary for the static build.
 export default function ProductsPage() {
+  return (
+    <Suspense fallback={null}>
+      <ProductsPageInner />
+    </Suspense>
+  );
+}
+
+function ProductsPageInner() {
   const supabase = createClient();
   const { userRole } = useAuth();
   const isAdmin = userRole === "admin";
@@ -38,6 +50,10 @@ export default function ProductsPage() {
   >([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  // "No price" filter lives in the URL: /products?filter=noprice (Home links here)
+  const searchParams = useSearchParams();
+  const noPriceOnly = searchParams.get("filter") === "noprice";
+  const [pricing, setPricing] = useState<Product | null>(null);
   const [showProductModal, setShowProductModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [viewingProduct, setViewingProduct] = useState<Product | null>(null);
@@ -111,11 +127,36 @@ export default function ProductsPage() {
     });
   });
 
+  const hasPrice = (p: Product) => (p.selling_price ?? 0) > 0;
+  const noPriceCount = products.filter((p) => !hasPrice(p)).length;
   const filteredProducts = products.filter(
     (p) =>
-      p.name.toLowerCase().includes(search.toLowerCase()) ||
-      p.category.toLowerCase().includes(search.toLowerCase()),
+      (!noPriceOnly || !hasPrice(p)) &&
+      (p.name.toLowerCase().includes(search.toLowerCase()) ||
+        p.category.toLowerCase().includes(search.toLowerCase())),
   );
+
+  const setFilter = (on: boolean) =>
+    window.history.replaceState(
+      null,
+      "",
+      on ? "/products?filter=noprice" : "/products",
+    );
+
+  // After a quick price: refresh, confirm, and (Save & next) open the next
+  // product in the list that still has no price
+  const onPriceSaved = (p: Product, price: number, goNext: boolean) => {
+    const next = goNext
+      ? filteredProducts.find((x) => x.id !== p.id && !hasPrice(x))
+      : undefined;
+    setPricing(next || null);
+    fetchData();
+    toast(
+      price > 0
+        ? `${p.name}: ${formatNaira(price)} per ${p.unit?.trim() || "unit"}`
+        : `Removed the price for ${p.name}`,
+    );
+  };
 
   const closeModal = () => {
     setShowProductModal(false);
@@ -128,6 +169,8 @@ export default function ProductsPage() {
     setViewingProduct(null);
     setSearch("");
     setShowArchived(false);
+    setPricing(null);
+    if (noPriceOnly) setFilter(false);
   });
   const onSuccess = (summary?: string) => {
     closeModal();
@@ -170,6 +213,18 @@ export default function ProductsPage() {
         </span>
       </div>
 
+      {/* Filter: all / without a price */}
+      {products.length > 0 && (noPriceCount > 0 || noPriceOnly) && (
+        <div className="flex gap-2 mb-3">
+          <FilterChip active={!noPriceOnly} onClick={() => setFilter(false)}>
+            All ({products.length})
+          </FilterChip>
+          <FilterChip active={noPriceOnly} onClick={() => setFilter(true)} warn>
+            No price ({noPriceCount})
+          </FilterChip>
+        </div>
+      )}
+
       {/* Search — only once there's more than one product */}
       {products.length > 1 && (
         <div className="mb-4">
@@ -194,9 +249,13 @@ export default function ProductsPage() {
           <div className="flex flex-col items-center justify-center py-20 px-4">
             <Package size={40} className="text-gray-300 mb-3" />
             <p className="text-gray-500 text-sm font-medium">
-              {search ? "No products match your search" : "No products yet"}
+              {noPriceOnly && !search
+                ? "Every product has a price 🎉"
+                : search
+                  ? "No products match your search"
+                  : "No products yet"}
             </p>
-            {!search && (
+            {!search && !noPriceOnly && (
               <p className="text-gray-400 text-xs mt-1">
                 Click &quot;Add product&quot; to get started
               </p>
@@ -212,6 +271,9 @@ export default function ProductsPage() {
                   </th>
                   <th className="text-left py-3 px-4 font-medium text-gray-500 text-xs uppercase tracking-wider hidden md:table-cell">
                     Category
+                  </th>
+                  <th className="text-right py-3 px-4 font-medium text-gray-500 text-xs uppercase tracking-wider hidden sm:table-cell">
+                    Price
                   </th>
                   <th className="text-right py-3 px-4 font-medium text-gray-500 text-xs uppercase tracking-wider">
                     Total stock
@@ -244,14 +306,20 @@ export default function ProductsPage() {
                         <p className="text-xs text-gray-400 md:hidden">
                           {product.category}
                         </p>
-                        <span
-                          className={`sm:hidden inline-block mt-1 px-2 py-0.5 rounded-md text-[10px] font-medium ${status.color}`}
-                        >
-                          {status.label}
-                        </span>
+                        <div className="sm:hidden mt-1 flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-medium ${status.color}`}
+                          >
+                            {status.label}
+                          </span>
+                          <PriceTag product={product} onEdit={() => setPricing(product)} />
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 text-gray-600 hidden md:table-cell">
                         {product.category}
+                      </td>
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap hidden sm:table-cell">
+                        <PriceTag product={product} onEdit={() => setPricing(product)} />
                       </td>
                       <td className="py-3.5 px-4 text-right font-medium text-gray-900 whitespace-nowrap">
                         {formatQtyPieces(total, product.unit, product.pack_size)}
@@ -349,6 +417,19 @@ export default function ProductsPage() {
         </div>
       )}
 
+      {pricing && (
+        <QuickPriceModal
+          key={pricing.id}
+          product={pricing}
+          remaining={
+            filteredProducts.filter((x) => x.id !== pricing.id && !hasPrice(x))
+              .length
+          }
+          onClose={() => setPricing(null)}
+          onSaved={onPriceSaved}
+        />
+      )}
+
       {(showProductModal || editingProduct) && (
         <ProductModal
           product={editingProduct}
@@ -364,5 +445,63 @@ export default function ProductsPage() {
         />
       )}
     </div>
+  );
+}
+
+// Price on a product row: tap to change it. Products without one get an
+// "Add price" tag.
+function PriceTag({ product, onEdit }: { product: Product; onEdit: () => void }) {
+  const price = product.selling_price ?? 0;
+  return (
+    <button
+      onClick={(e) => {
+        e.stopPropagation();
+        onEdit();
+      }}
+      title="Change price"
+      className={
+        price > 0
+          ? "inline-flex items-baseline gap-1 px-2 py-0.5 -mx-2 rounded-md text-xs sm:text-sm font-medium text-gray-900 hover:bg-gray-100 cursor-pointer"
+          : "inline-block px-2 py-0.5 rounded-md text-[10px] sm:text-xs font-medium bg-amber-50 text-amber-700 dark:text-amber-300 hover:bg-amber-100 cursor-pointer"
+      }
+    >
+      {price > 0 ? (
+        <>
+          {formatNaira(price)}
+          <span className="text-[10px] sm:text-xs font-normal text-gray-400">
+            / {product.unit?.trim() || "unit"}
+          </span>
+        </>
+      ) : (
+        "+ Add price"
+      )}
+    </button>
+  );
+}
+
+function FilterChip({
+  active,
+  onClick,
+  warn,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  warn?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+        active
+          ? warn
+            ? "bg-amber-50 border-amber-200 text-amber-700 dark:text-amber-300"
+            : "bg-[var(--color-primary-light)] border-transparent text-[var(--color-primary)]"
+          : "bg-white border-gray-200 text-gray-600 hover:border-gray-300"
+      }`}
+    >
+      {children}
+    </button>
   );
 }
