@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { DATA_CHANGED } from "@/lib/offlineQueue";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase-browser";
 import { useAuth } from "@/components/layout/AuthProvider";
@@ -119,6 +120,13 @@ export default function DashboardPage() {
       await load();
     };
     run();
+  }, [load]);
+
+  // Movements saved offline just reached the server -> show the new numbers
+  useEffect(() => {
+    const refresh = () => load();
+    window.addEventListener(DATA_CHANGED, refresh);
+    return () => window.removeEventListener(DATA_CHANGED, refresh);
   }, [load]);
 
   // Aggregate stock per product across warehouses

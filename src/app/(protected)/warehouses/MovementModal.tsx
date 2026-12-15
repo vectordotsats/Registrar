@@ -4,6 +4,13 @@ import { useRef, useState } from "react";
 import { createClient } from "@/lib/supabase-browser";
 import { useAuth } from "@/components/layout/AuthProvider";
 import { countLabel, formatQty, pluralise } from "@/lib/utils";
+import {
+  enqueueMovement,
+  isNetworkError,
+  type RecordMovementArgs,
+} from "@/lib/offlineQueue";
+
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 import type { Product, Warehouse } from "@/types";
 import {
   X,
@@ -59,7 +66,7 @@ export default function MovementModal({
   const supabase = createClient();
   // Movements are recorded as whoever is signed in. The database also stamps
   // the name from the users table (migration 09), so it's always accurate.
-  const { userName } = useAuth();
+  const { userName, userId } = useAuth();
   const [op, setOp] = useState<Op>(defaultOperation);
   const [fromId, setFromId] = useState(
     defaultOperation === "in" ? "" : defaultWarehouseId,
@@ -182,27 +189,43 @@ export default function MovementModal({
     const to = op === "out" ? null : toId;
     const items = lines.map((l) => ({ product_id: l.productId, quantity: l.quantity }));
     const batchId = batchIdFor(JSON.stringify([op, from, to, items, notes.trim()]));
-
-    // Everything in one database step (record_movement, migration 11):
-    // stock and history change together, never below 0
-    const { data, error: rpcError } = await supabase.rpc("record_movement", {
+    const args: RecordMovementArgs = {
       p_batch_id: batchId,
       p_type: op,
       p_from: from,
       p_to: to,
       p_items: items,
       p_notes: notes.trim(),
-    });
+    };
+
+    // No connection: keep it on this phone and send it later (same batch id,
+    // so it's recorded once even if an earlier try did reach the server)
+    const saveOffline = () => {
+      enqueueMovement({
+        args,
+        summary: summarise(),
+        userId,
+        savedAt: new Date().toISOString(),
+      });
+      setLoading(false);
+      onSuccess(`Saved on this phone — ${lowerFirst(summarise())}. It'll be sent when you're back online.`);
+    };
+    if (!navigator.onLine) {
+      saveOffline();
+      return;
+    }
+
+    // Everything in one database step (record_movement, migration 11):
+    // stock and history change together, never below 0
+    const { data, error: rpcError } = await supabase.rpc("record_movement", args);
+    if (rpcError && isNetworkError(rpcError.message)) {
+      saveOffline();
+      return;
+    }
     setLoading(false);
 
     if (rpcError) {
-      const offline =
-        !navigator.onLine || /fetch|network|load failed/i.test(rpcError.message);
-      setError(
-        offline
-          ? "No connection — nothing was saved. Tap Record again when you're back online (it won't be counted twice)."
-          : rpcError.message,
-      );
+      setError(rpcError.message);
       return;
     }
 

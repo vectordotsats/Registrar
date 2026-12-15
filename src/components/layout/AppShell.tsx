@@ -1,7 +1,7 @@
 "use client";
 
 import Sidebar from "@/components/layout/Sidebar";
-import ConnectionStatus from "@/components/ui/ConnectionStatus";
+import OfflineSync from "@/components/ui/OfflineSync";
 import { ToastProvider } from "@/components/ui/Toast";
 import { useAuth } from "@/components/layout/AuthProvider";
 
@@ -11,7 +11,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <ToastProvider>
     <div className="min-h-screen bg-gray-50">
-      <ConnectionStatus />
+      <OfflineSync />
       <Sidebar
         userName={userName}
         userRole={userRole}

@@ -6,7 +6,7 @@
 ## Build plan (one step at a time)
 1. ~~Fix migration 10 (old empty phone values)~~ done
 2. ~~Safe stock movements: no lost updates, no half-saves, never below 0 (migration 11)~~ done
-3. **Record offline, send later**: movements wait on the phone (with their batch id) and sync when back online
+3. ~~Record offline, send later~~ done
 4. **Undo / correct a movement**: add a reversing entry, never delete. The original stays, marked "reversed".
 5. **Stock count**: count one warehouse at a time, shelf by shelf; the app records the differences with a reason
 6. **Customers** (rename "Suppliers"): the semi-wholesalers who buy from the business; pick the customer on stock out and see their history

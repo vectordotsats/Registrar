@@ -1,11 +1,13 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState } from "react";
+import { clearOfflineData } from "@/lib/offlineData";
 import { SIGNED_OUT_ELSEWHERE, sessionIdFromToken } from "@/lib/session";
 import { createClient } from "@/lib/supabase-browser";
 import type { UserRole } from "@/types";
 
 interface AuthContextType {
+  userId: string;
   userName: string;
   userRole: UserRole;
   businessName: string;
@@ -13,6 +15,7 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType>({
+  userId: "",
   userName: "",
   userRole: "staff",
   businessName: "Registrar",
@@ -30,6 +33,7 @@ export default function AuthProvider({
 }) {
   const supabase = createClient();
   const [auth, setAuth] = useState<AuthContextType>({
+    userId: "",
     userName: "",
     userRole: "staff",
     businessName: "Registrar",
@@ -62,6 +66,7 @@ export default function AuthProvider({
 
       // Render the app shell immediately from the token — no blocking queries.
       setAuth({
+        userId: user.id,
         userName: (meta.name as string) || user.email || "User",
         userRole: metaRole,
         businessName: "Registrar",
@@ -81,6 +86,7 @@ export default function AuthProvider({
         const active = row?.[0]?.active_session_id as string | null | undefined;
         if (active && active !== mySid) {
           await supabase.auth.signOut({ scope: "local" });
+          await clearOfflineData();
           window.location.href = `/login?signedout=${SIGNED_OUT_ELSEWHERE}`;
         }
       };
@@ -95,6 +101,7 @@ export default function AuthProvider({
         clearTimeout(inactivityTimer);
         inactivityTimer = setTimeout(async () => {
           await supabase.auth.signOut({ scope: "local" });
+          await clearOfflineData();
           window.location.href = "/login";
         }, TIMEOUT);
       };

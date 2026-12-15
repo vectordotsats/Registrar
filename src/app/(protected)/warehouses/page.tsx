@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { DATA_CHANGED } from "@/lib/offlineQueue";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 import { useAuth } from "@/components/layout/AuthProvider";
@@ -162,6 +163,13 @@ function WarehousesPageInner() {
 
   useEffect(() => {
     fetchData();
+  }, [fetchData]);
+
+  // Movements saved offline just reached the server -> show the new numbers
+  useEffect(() => {
+    const refresh = () => fetchData();
+    window.addEventListener(DATA_CHANGED, refresh);
+    return () => window.removeEventListener(DATA_CHANGED, refresh);
   }, [fetchData]);
 
   // ---- Derived data ----

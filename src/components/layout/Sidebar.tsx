@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { clearOfflineData } from "@/lib/offlineData";
 import { goSectionHome } from "@/lib/navHome";
 import { usePathname } from "next/navigation";
 import {
@@ -48,6 +49,7 @@ export default function Sidebar({
 
   const handleLogout = async () => {
     await supabase.auth.signOut({ scope: "local" }); // this device only
+    await clearOfflineData();
     window.location.href = "/login";
   };
 

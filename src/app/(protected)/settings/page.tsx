@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
+import { clearOfflineData } from "@/lib/offlineData";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 import { getBusinessId } from "@/lib/utils";
@@ -263,6 +264,7 @@ function SettingsPageInner() {
 
   const handleLogout = async () => {
     await supabase.auth.signOut({ scope: "local" }); // this device only
+    await clearOfflineData();
     window.location.href = "/login";
   };
 

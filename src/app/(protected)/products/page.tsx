@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useState } from "react";
+import { DATA_CHANGED } from "@/lib/offlineQueue";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 import { formatNaira, formatQtyPieces, getStockStatus } from "@/lib/utils";
@@ -74,6 +75,13 @@ function ProductsPageInner() {
 
   useEffect(() => {
     fetchData();
+  }, [fetchData]);
+
+  // Movements saved offline just reached the server -> show the new numbers
+  useEffect(() => {
+    const refresh = () => fetchData();
+    window.addEventListener(DATA_CHANGED, refresh);
+    return () => window.removeEventListener(DATA_CHANGED, refresh);
   }, [fetchData]);
 
   // Archived products are hidden everywhere except the Archived list below
