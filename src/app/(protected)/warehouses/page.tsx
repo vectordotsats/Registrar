@@ -670,6 +670,12 @@ function WarehousesPageInner() {
                             {formatQty(m.quantity, m.product?.unit)}
                           </span>{" "}
                           of {m.product?.name || "Unknown product"}
+                          {(m.shortfall ?? 0) > 0 && (
+                            <span className="ml-1.5 text-xs text-amber-600">
+                              · {formatQty(m.shortfall as number, m.product?.unit)} more
+                              than recorded
+                            </span>
+                          )}
                         </p>
                       ))}
                     </div>

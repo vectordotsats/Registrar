@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createClient } from "@/lib/supabase-browser";
 import { useAuth } from "@/components/layout/AuthProvider";
-import { countLabel, getBusinessId, formatQty, pluralise } from "@/lib/utils";
+import { countLabel, formatQty, pluralise } from "@/lib/utils";
 import type { Product, Warehouse } from "@/types";
 import {
   X,
@@ -89,9 +89,14 @@ export default function MovementModal({
         .filter((p) =>
           p.name.toLowerCase().includes(query.trim().toLowerCase()),
         )
-        // For stock out / transfer, only offer products that actually have
-        // stock in the source warehouse.
-        .filter((p) => op === "in" || !fromId || availableFor(p.id) > 0)
+        // For stock out / transfer, products with stock in the source come
+        // first; ones with none recorded can still be picked (goods can be
+        // there unrecorded — stock then stops at 0, see record_movement)
+        .sort((a, b) =>
+          op === "in" || !fromId
+            ? 0
+            : Number(availableFor(b.id) > 0) - Number(availableFor(a.id) > 0),
+        )
         .slice(0, 8)
     : [];
 
@@ -115,13 +120,6 @@ export default function MovementModal({
     }
     const existing = lines.find((l) => l.productId === selected.id);
     const newTotal = (existing?.quantity || 0) + q;
-    if (op !== "in") {
-      const avail = availableFor(selected.id);
-      if (newTotal > avail) {
-        setError(`Only ${formatQty(avail, selected.unit)} available`);
-        return;
-      }
-    }
     if (existing) {
       setLines((prev) =>
         prev.map((l) =>
@@ -153,47 +151,23 @@ export default function MovementModal({
       if (!fromId || !toId) return "Choose both warehouses";
       if (fromId === toId) return "From and to must be different warehouses";
     }
-    // Re-check every line against what's actually in the source (in case the
-    // source warehouse was changed after items were added).
-    if (op !== "in") {
-      for (const line of lines) {
-        const avail = stock[fromId]?.[line.productId] || 0;
-        if (line.quantity > avail) {
-          return `Only ${formatQty(avail, line.unit)} of ${line.name} in that warehouse`;
-        }
-      }
-    }
     return null;
   };
 
-  const applyDelta = async (
-    warehouseId: string,
-    productId: string,
-    delta: number,
-    businessId: string | null,
-  ) => {
-    const { data: existing } = await supabase
-      .from("warehouse_stock")
-      .select("id, quantity")
-      .eq("warehouse_id", warehouseId)
-      .eq("product_id", productId)
-      .maybeSingle();
-    if (existing) {
-      return supabase
-        .from("warehouse_stock")
-        .update({
-          quantity: existing.quantity + delta,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", existing.id);
+  // One id per save, made here. Saving the same thing again (after a dropped
+  // connection, a double tap, or later from the offline queue) reuses it, so
+  // the database records it once. Changing the items makes a new one.
+  const attempt = useRef<{ id: string; signature: string } | null>(null);
+  const batchIdFor = (signature: string) => {
+    if (attempt.current?.signature !== signature) {
+      attempt.current = { id: crypto.randomUUID(), signature };
     }
-    return supabase.from("warehouse_stock").insert({
-      business_id: businessId,
-      warehouse_id: warehouseId,
-      product_id: productId,
-      quantity: delta,
-    });
+    return attempt.current.id;
   };
+
+  // How much more than recorded each line takes out (stock stops at 0)
+  const overBy = (l: Line) =>
+    op === "in" || !fromId ? 0 : Math.max(0, l.quantity - availableFor(l.productId));
 
   const handleSubmit = async () => {
     const v = validate();
@@ -203,57 +177,49 @@ export default function MovementModal({
     }
     setLoading(true);
     setError("");
-    const businessId = await getBusinessId(supabase);
 
-    for (const line of lines) {
-      let res;
-      if (op === "in") {
-        res = await applyDelta(toId, line.productId, line.quantity, businessId);
-      } else if (op === "out") {
-        res = await applyDelta(
-          fromId,
-          line.productId,
-          -line.quantity,
-          businessId,
-        );
-      } else {
-        res = await applyDelta(
-          fromId,
-          line.productId,
-          -line.quantity,
-          businessId,
-        );
-        if (!res.error)
-          res = await applyDelta(
-            toId,
-            line.productId,
-            line.quantity,
-            businessId,
-          );
-      }
-      if (res.error) {
-        setError(res.error.message);
-        setLoading(false);
-        return;
-      }
-      const { error: mErr } = await supabase.from("stock_movements").insert({
-        business_id: businessId,
-        product_id: line.productId,
-        type: op,
-        from_warehouse_id: op === "in" ? null : fromId,
-        to_warehouse_id: op === "out" ? null : toId,
-        quantity: line.quantity,
-        moved_by: userName,
-        notes: notes.trim(),
-      });
-      if (mErr) {
-        setError(mErr.message);
-        setLoading(false);
-        return;
-      }
-    }
+    const from = op === "in" ? null : fromId;
+    const to = op === "out" ? null : toId;
+    const items = lines.map((l) => ({ product_id: l.productId, quantity: l.quantity }));
+    const batchId = batchIdFor(JSON.stringify([op, from, to, items, notes.trim()]));
+
+    // Everything in one database step (record_movement, migration 11):
+    // stock and history change together, never below 0
+    const { data, error: rpcError } = await supabase.rpc("record_movement", {
+      p_batch_id: batchId,
+      p_type: op,
+      p_from: from,
+      p_to: to,
+      p_items: items,
+      p_notes: notes.trim(),
+    });
     setLoading(false);
-    onSuccess(summarise());
+
+    if (rpcError) {
+      const offline =
+        !navigator.onLine || /fetch|network|load failed/i.test(rpcError.message);
+      setError(
+        offline
+          ? "No connection — nothing was saved. Tap Record again when you're back online (it won't be counted twice)."
+          : rpcError.message,
+      );
+      return;
+    }
+
+    const result = data as {
+      duplicate: boolean;
+      lines: { product_id: string; quantity: number; shortfall: number }[];
+    };
+    const short = (result?.lines || []).filter((l) => l.shortfall > 0);
+    // A duplicate means an earlier try (or the browser's own retry after a
+    // dropped connection) already saved it — for the user it's simply recorded
+    onSuccess(
+      result?.duplicate
+        ? summarise()
+        : short.length
+          ? `${summarise()}. ${short.length === 1 ? "1 item" : `${short.length} items`} went below what was recorded — set to 0`
+          : summarise(),
+    );
   };
 
   const summarise = () => {
@@ -374,11 +340,20 @@ export default function MovementModal({
                     key={l.productId}
                     className="flex items-center justify-between bg-gray-50 rounded-xl px-3 py-2.5"
                   >
-                    <span className="text-sm text-gray-900 truncate">
-                      <span className="font-semibold">
-                        {formatQty(l.quantity, l.unit)}
-                      </span>{" "}
-                      {l.name}
+                    <span className="min-w-0">
+                      <span className="block text-sm text-gray-900 truncate">
+                        <span className="font-semibold">
+                          {formatQty(l.quantity, l.unit)}
+                        </span>{" "}
+                        {l.name}
+                      </span>
+                      {overBy(l) > 0 && (
+                        <span className="block text-[11px] text-amber-600">
+                          Only {formatQty(availableFor(l.productId), l.unit)} recorded
+                          here — stock will go to 0 and{" "}
+                          {formatQty(overBy(l), l.unit)} noted as unrecorded
+                        </span>
+                      )}
                     </span>
                     <button
                       type="button"

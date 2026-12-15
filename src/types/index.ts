@@ -51,6 +51,8 @@ export interface StockMovement {
   quantity: number;
   moved_by: string;
   notes: string;
+  shortfall?: number; // taken out beyond what was recorded (stock stopped at 0)
+  batch_id?: string | null; // one "Record" from the stock dialog
   created_at: string;
   // Joined
   product?: Product;

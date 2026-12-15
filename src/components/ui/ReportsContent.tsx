@@ -38,6 +38,7 @@ interface MovementRecord {
   moved_by: string;
   notes: string;
   created_at: string;
+  shortfall?: number;
   product: { name: string; unit?: string | null } | null;
   from_warehouse: { name: string } | null;
   to_warehouse: { name: string } | null;
@@ -82,7 +83,7 @@ export default function ReportsContent() {
           supabase
             .from("stock_movements")
             .select(
-              "id, product_id, type, quantity, moved_by, notes, created_at, product:products(name, unit), from_warehouse:warehouses!stock_movements_from_warehouse_id_fkey(name), to_warehouse:warehouses!stock_movements_to_warehouse_id_fkey(name)",
+              "*, product:products(name, unit), from_warehouse:warehouses!stock_movements_from_warehouse_id_fkey(name), to_warehouse:warehouses!stock_movements_to_warehouse_id_fkey(name)",
             )
             .order("created_at", { ascending: false }),
         ]);
@@ -476,6 +477,12 @@ export default function ReportsContent() {
                             {m.moved_by ? ` — ${m.moved_by}` : ""}
                             {m.notes ? ` · ${m.notes}` : ""}
                           </p>
+                          {(m.shortfall ?? 0) > 0 && (
+                            <p className="text-xs text-amber-600">
+                              {formatQty(m.shortfall as number, m.product?.unit)} more than
+                              recorded — stock set to 0
+                            </p>
+                          )}
                         </div>
                       </div>
                       <div className="text-right flex-shrink-0 ml-3">
