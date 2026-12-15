@@ -125,6 +125,7 @@ npm install
 | `09_products_archive_and_moved_by.sql` | Safe product removal (archive products with history, delete unused ones) and "Done by" stamped from the signed-in user |
 | `10_phone_and_single_session.sql` | Phone number per account (unique, +234 form) for phone login, and the active session id for one-device-at-a-time sign-in |
 | `11_record_movement.sql` | `record_movement()`: records stock in / out / transfers in one safe step (no lost updates, no half-saves, retries counted once), stock never below 0 with the shortfall noted |
+| `12_undo_movement.sql` | `undo_movement()`: undo a save by recording the opposite movement (original kept, marked undone); admins any time, staff their own within 24h; movements remember who recorded them by account |
 
 > **Not in the repo yet:** the base tables these build on (`businesses`, `users`, `products`, `staff_members`), their RLS policies and the trigger that creates a `users` row for each new sign-up. They were set up directly in Supabase. A fresh project needs these first.
 
