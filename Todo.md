@@ -3,6 +3,25 @@
 ## Next up
 - **Deleting a warehouse that still has stock**: today it silently deletes those stock records (history survives but loses the warehouse name). Block it while stock is left, like products.
 
+## Build plan (one step at a time)
+1. ~~Fix migration 10 (old empty phone values)~~ done
+2. ~~Safe stock movements: no lost updates, no half-saves, never below 0 (migration 11)~~ done
+3. **Record offline, send later**: movements wait on the phone (with their batch id) and sync when back online
+4. **Undo / correct a movement**: add a reversing entry, never delete. The original stays, marked "reversed".
+5. **Stock count**: count one warehouse at a time, shelf by shelf; the app records the differences with a reason
+6. **Customers** (rename "Suppliers"): the semi-wholesalers who buy from the business; pick the customer on stock out and see their history
+7. **Summary emails**: admin chooses weekly, monthly, both or none
+8. **Import products from Excel**: on the Products page, with a template, a preview and a check before anything is saved
+9. **Base database setup in the repo**: the tables, rules and trigger that only exist in Supabase today
+10. **Automated tests**: run the browser tests on every push
+11. **Error reporting** (e.g. Sentry)
+12. **Clean up**: unused tables (expenses, inventory_log, staff_members), lint warnings, old code
+
+Not needed for now: limiting staff to certain warehouses.
+
+## Later
+- **Login limits**: cap repeated wrong passwords on phone, email and username login
+
 ## Verification and KYC (in the app)
 - **Verify phone number**: send a code by SMS (e.g. Termii) from My Profile and on sign-up, and mark the number verified.
   - An unverified phone number can't be used to sign in. Email or username still work.
